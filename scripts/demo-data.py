@@ -4,7 +4,7 @@ Run by scripts/demo-data; not meant to be run on its own.
     python3 demo-data.py <daybook.db> <today yyyy-MM-dd> [weeks]
 
 Writes the routine, three workout templates, and one row per day back from yesterday: morning scan,
-weight, steps, mood and energy, food, and on workout days the lifted sets; plus 30 days of sleep. Past days are written
+weight, steps, mood and energy, food, and on workout days the lifted sets; plus a Headache log, a Drank yes/no and 30 days of sleep. Past days are written
 already finalized, as DayFinalizer would leave them. Today gets only a weigh-in and a porch scan.
 Seeded, so every run with the same date gives the same data.
 """
@@ -185,6 +185,21 @@ while d <= today:
         note = log_rng.choice(notes) if d != today else ("behind the eyes" if i == 0 else None)
         cur.execute("INSERT INTO metric_log_entry (metric_id, date, time, note) VALUES (?, ?, ?, ?)",
                     (headache, d.isoformat(), t, note))
+    d += timedelta(days=1)
+
+# A Drank yes/no: mostly Fridays and Saturdays, with a dry spell and some skipped answers, and
+# today not answered yet. Its own random stream, so adding it didn't reshuffle the history above.
+drank_rng = random.Random(today_text + "-drank")
+position = cur.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM daily_metric").fetchone()[0]
+cur.execute("INSERT INTO daily_metric (name, kind, position, archived) VALUES ('Drank', 'yesno', ?, 0)", (position,))
+drank = cur.lastrowid
+d = today - timedelta(weeks=weeks)
+while d < today:
+    back = (today - d).days
+    if drank_rng.random() < 0.9:
+        p = {5: 0.6, 6: 0.6, 4: 0.2}.get(d.isoweekday(), 0.07) * (0.15 if 35 <= back < 56 else 1)
+        cur.execute("INSERT INTO daily_metric_value (date, metric_id, value) VALUES (?, ?, ?)",
+                    (d.isoformat(), drank, 1.0 if drank_rng.random() < p else 0.0))
     d += timedelta(days=1)
 
 # Sleep for the last 30 days, shaped like what Oura writes to Health Connect: one session a night

@@ -88,18 +88,45 @@ class DailyMetricsTest {
         assertEquals("8", DailyMetrics.display(sleep.copy(unit = " "), Value(8.0)))
     }
 
-    @Test fun weeklyYesShareCountsAnsweredDaysOnly() {
-        val mon = LocalDate.of(2026, 10, 12)
+    @Test fun rollingYesDaysScalesAnsweredDaysToAWeek() {
+        val d = LocalDate.of(2026, 10, 12)
         val values = mapOf(
-            mon.minusDays(1) to 1.0, // before the range
-            mon to 1.0, mon.plusDays(1) to 0.0, mon.plusDays(2) to 1.0, mon.plusDays(3) to 1.0,
-            mon.plusDays(14) to 0.0,
+            d.minusDays(2) to 1.0, // before the range, still inside the first windows
+            d.minusDays(1) to 0.0,
+            d to 1.0,
+            // d+1..d+3 not answered
+            d.plusDays(4) to 0.0,
         )
-        val weeks = DailyMetrics.weeklyYesShare(values, mon, mon.plusDays(15))
-        assertEquals(3, weeks.size)
-        assertEquals(75.0, weeks[0]!!, 1e-9)
-        assertNull("a week with no answers", weeks[1])
-        assertEquals(0.0, weeks[2]!!, 1e-9)
+        val series = DailyMetrics.rollingYesDays(values, d, d.plusDays(12))
+        assertEquals(13, series.size)
+        assertEquals("2 yes of 3 answered = 4.67 a week", 7 * 2 / 3.0, series[0]!!, 1e-9)
+        assertEquals("unanswered days don't count as no", 7 * 2 / 3.0, series[3]!!, 1e-9)
+        assertEquals(7 * 2 / 4.0, series[4]!!, 1e-9)
+        assertEquals("d-2 leaves the window", 7 * 1 / 3.0, series[5]!!, 1e-9)
+        assertNull("fewer than ${Metrics.AVG_MIN_POINTS} answers in the window", series[7])
+        assertNull(series[12])
+    }
+
+    @Test fun rollingYesDaysIsZeroWhenEveryAnswerIsNo() {
+        val d = LocalDate.of(2026, 10, 12)
+        val values = (0L..6L).associate { d.plusDays(it) to 0.0 }
+        assertEquals(0.0, DailyMetrics.rollingYesDays(values, d.plusDays(6), d.plusDays(6)).single()!!, 1e-9)
+    }
+
+    @Test fun yesDaysMarksOnlyYesInRange() {
+        val d = LocalDate.of(2026, 10, 12)
+        val values = mapOf(d.minusDays(1) to 1.0, d to 1.0, d.plusDays(1) to 0.0, d.plusDays(3) to 1.0)
+        assertEquals(listOf(true, false, false, true), DailyMetrics.yesDays(values, d, d.plusDays(3)))
+    }
+
+    @Test fun daysSinceYesCountsBackFromTheRangeEnd() {
+        val d = LocalDate.of(2026, 10, 12)
+        val values = mapOf(d to 1.0, d.plusDays(1) to 0.0, d.plusDays(9) to 1.0)
+        assertEquals(0, DailyMetrics.daysSinceYes(values, d))
+        assertEquals(3, DailyMetrics.daysSinceYes(values, d.plusDays(3)))
+        assertEquals("a yes after the end doesn't count", 8, DailyMetrics.daysSinceYes(values, d.plusDays(8)))
+        assertNull(DailyMetrics.daysSinceYes(values, d.minusDays(1)))
+        assertNull(DailyMetrics.daysSinceYes(mapOf(d to 0.0), d))
     }
 
     @Test fun unknownKindReadsAsText() {

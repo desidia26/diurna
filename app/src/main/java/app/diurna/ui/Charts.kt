@@ -42,9 +42,14 @@ data class LineSeries(
 )
 
 private val GutterRight = 34.dp
+private val TickBand = 14.dp
 private val LabelStyle = TextStyle(fontSize = 10.sp)
 
-/** A line chart with three labelled gridlines; [yRange] fixes the scale (e.g. 1–5 ratings), else it fits the data. */
+/**
+ * A line chart with three labelled gridlines; [yRange] fixes the scale (e.g. 1–5 ratings), else it fits the data.
+ * [ticks], when given, marks single days under the plot on the same x-axis as the series (yes days under a
+ * rolling yes/no line, which on its own smears one day across a week).
+ */
 @Composable
 fun LineChart(
     series: List<LineSeries>,
@@ -53,18 +58,32 @@ fun LineChart(
     yRange: ClosedFloatingPointRange<Double>? = null,
     height: Dp = 140.dp,
     label: (Double) -> String = { it.roundToInt().toString() },
+    ticks: List<Boolean> = emptyList(),
 ) {
     val all = series.flatMap { it.values }.filterNotNull()
     val (lo, hi) = yRange?.let { it.start to it.endInclusive } ?: fit(all)
     val grid = MaterialTheme.colorScheme.outline
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val measurer = rememberTextMeasurer()
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = description }) {
+    val tickColor = MaterialTheme.colorScheme.primary
+    val band = if (ticks.isEmpty()) 0.dp else TickBand
+    Canvas(modifier.fillMaxWidth().height(height + band).semantics { contentDescription = description }) {
         val plotW = size.width - GutterRight.toPx()
         val top = 6.dp.toPx()
-        val plotH = size.height - top * 2
+        val plotH = height.toPx() - top * 2
         fun y(v: Double) = top + (plotH * (hi - v) / (hi - lo)).toFloat()
         gridlines(listOf(hi, (lo + hi) / 2, lo), ::y, plotW, grid, labelColor, measurer, label)
+        if (ticks.isNotEmpty()) {
+            val n = ticks.size
+            val baseY = height.toPx() + 2.dp.toPx()
+            val w = (plotW / n * 0.55f).coerceIn(1.5.dp.toPx(), 4.dp.toPx())
+            val h = band.toPx() - 4.dp.toPx()
+            ticks.forEachIndexed { i, on ->
+                if (!on) return@forEachIndexed
+                val x = if (n <= 1) plotW / 2 else plotW * i / (n - 1)
+                drawRoundRect(tickColor.copy(alpha = 0.85f), Offset(x - w / 2, baseY), Size(w, h), CornerRadius(1.dp.toPx()))
+            }
+        }
         series.forEach { s ->
             val n = s.values.size
             fun x(i: Int) = if (n <= 1) plotW / 2 else plotW * i / (n - 1)
