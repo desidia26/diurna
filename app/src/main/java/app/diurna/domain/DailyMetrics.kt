@@ -1,6 +1,7 @@
 package app.diurna.domain
 
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -160,12 +161,25 @@ object DailyMetrics {
     }
 
     /**
-     * Per Monday-to-Sunday week touching [from]..[to], the percent of answered days that were yes;
-     * null for weeks with no answers. Days outside the range don't count.
+     * Per day across [from]..[to], yes days a week over the trailing 7 days: yes answers scaled by
+     * 7 / answered, so a skipped check-in doesn't read as a no. Null while the window has fewer than
+     * [Metrics.AVG_MIN_POINTS] answers. One point per day at every range, so it lines up with the
+     * other check-in charts.
      */
-    fun weeklyYesShare(values: Map<LocalDate, Double>, from: LocalDate, to: LocalDate): List<Double?> {
-        val byWeek = values.filterKeys { it in from..to }.entries.groupBy({ Metrics.weekOf(it.key) }, { it.value })
-        return generateSequence(Metrics.weekOf(from)) { it.plusWeeks(1) }.takeWhile { it <= to }
-            .map { w -> byWeek[w]?.let { 100.0 * it.count { v -> v == 1.0 } / it.size } }.toList()
-    }
+    fun rollingYesDays(values: Map<LocalDate, Double>, from: LocalDate, to: LocalDate): List<Double?> =
+        days(from, to).map { d ->
+            val window = (0L until 7L).mapNotNull { values[d.minusDays(it)] }
+            if (window.size >= Metrics.AVG_MIN_POINTS) 7.0 * window.count { it == 1.0 } / window.size else null
+        }
+
+    /** Per day across [from]..[to], whether it was answered yes. */
+    fun yesDays(values: Map<LocalDate, Double>, from: LocalDate, to: LocalDate): List<Boolean> =
+        days(from, to).map { values[it] == 1.0 }
+
+    /** Days from the latest yes on or before [to] up to [to]; null when there's none. */
+    fun daysSinceYes(values: Map<LocalDate, Double>, to: LocalDate): Int? =
+        values.filter { it.value == 1.0 && it.key <= to }.keys.maxOrNull()
+            ?.let { ChronoUnit.DAYS.between(it, to).toInt() }
+
+    private fun days(from: LocalDate, to: LocalDate) = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.toList()
 }
