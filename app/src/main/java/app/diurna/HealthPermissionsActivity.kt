@@ -39,7 +39,7 @@ class HealthPermissionsActivity : ComponentActivity() {
                         Text("Diurna only reads. It never writes to Health Connect.")
                         Text("It reads sleep sessions and stages, heart rate, heart rate variability, and, when a device writes them, breathing rate, blood oxygen and resting heart rate.")
                         Text("It uses them to show last night's sleep next to your alarm, porch scan and workouts, and in Metrics.")
-                        Text("Everything stays on this phone, with your other Diurna data and in the backups you make. Nothing is uploaded or shared.")
+                        Text("It's kept on this phone with your other Diurna data, so it's in the same backups: the ones Diurna makes, and your phone's backup to your Google account when that's on. Diurna doesn't send it anywhere else.")
                         Text("You can take access back at any time in Health Connect.")
                         TextButton(onClick = ::finish) { Text("Close") }
                     }

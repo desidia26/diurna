@@ -143,7 +143,7 @@ fun SleepCard(vm: SetupViewModel) {
         Hint("Oura doesn't share breathing rate or SpO2 with Health Connect; they're read when another device writes them.")
 
         Button(onClick = vm::readSleepNow, enabled = !reading && sleepAllowed) { Text(if (reading) "Reading…" else "Read now") }
-        Hint("Read on this phone only and kept with your other Diurna data and backups. Nothing is uploaded.")
+        Hint("Read on this phone and kept with your other Diurna data, so it's in the same backups, including your phone's Google backup when that's on. Diurna sends it nowhere else.")
     }
 }
 
