@@ -1,5 +1,6 @@
 package app.diurna.domain
 
+import kotlin.math.pow
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -37,13 +38,22 @@ object Metrics {
 
     // ---- Lifting ----
 
-    /** Epley tops out here: past 12 reps it overestimates, so those sets don't count toward e1RM. */
-    const val E1RM_MAX_REPS = 12
+    /** Epley holds up to here; past it, it overestimates (100 × 20 would read as a 167 max). */
+    const val EPLEY_MAX_REPS = 12
 
-    /** Estimated one-rep max, weight × (1 + reps/30). One rep is the weight itself. */
+    /** Past this a set is endurance work and says little about a one-rep max, so it doesn't count. */
+    const val E1RM_MAX_REPS = 30
+
+    /**
+     * Estimated one-rep max. Up to [EPLEY_MAX_REPS], Epley: weight × (1 + reps/30); one rep is the
+     * weight itself. Past that, Lombardi's flatter reps^0.10 curve, scaled to meet Epley at 12 so an
+     * extra rep never lowers the estimate.
+     */
     fun e1rm(weight: Double?, reps: Int?): Double? {
         if (weight == null || weight <= 0 || reps == null || reps !in 1..E1RM_MAX_REPS) return null
-        return if (reps == 1) weight else weight * (1 + reps / 30.0)
+        if (reps == 1) return weight
+        if (reps <= EPLEY_MAX_REPS) return weight * (1 + reps / 30.0)
+        return weight * (1 + EPLEY_MAX_REPS / 30.0) * (reps.toDouble() / EPLEY_MAX_REPS).pow(0.1)
     }
 
     /** One logged set, with the session it belongs to. */

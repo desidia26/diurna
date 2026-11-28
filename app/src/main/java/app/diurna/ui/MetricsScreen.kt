@@ -814,7 +814,7 @@ private fun ExerciseScreen(d: ExerciseDetail, range: Metrics.Range, padding: Pad
                 } else {
                     Hint("No sessions in this range.")
                 }
-                if (d.metric == LiftMetric.E1RM) Hint("Estimated from the best set: weight × (1 + reps/30), sets of up to ${Metrics.E1RM_MAX_REPS} reps.")
+                if (d.metric == LiftMetric.E1RM) Hint("Estimated from the best set of up to ${Metrics.E1RM_MAX_REPS} reps: weight × (1 + reps/30), on a flatter curve past ${Metrics.EPLEY_MAX_REPS}.")
             }
         }
         item {
