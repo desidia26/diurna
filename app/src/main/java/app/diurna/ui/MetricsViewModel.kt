@@ -37,16 +37,20 @@ data class DailyMetricCard(
     val def: DailyMetrics.Def,
     /**
      * Scale and number: one per day, or 7-day averages past 4 weeks, where daily values scribble.
-     * Yes/no: percent of answered days that were yes, per week.
+     * Yes/no: yes days a week over the trailing 7 days, one per day at every range.
      */
     val series: List<Double?>,
-    /** Mean of the logged days; for yes/no, the percent of them that were yes. */
+    /** Mean of the logged days; for yes/no, yes days a week across the range's answers. */
     val average: Double?,
     val logged: Int,
     val days: Int,
     val smoothed: Boolean,
     /** Log metrics only: entries in the range. Their [series] is entries per day, or per week past 4 weeks. */
     val entries: Int = 0,
+    /** Yes/no only: one per day, true on yes days, drawn as ticks under the line. */
+    val yesDays: List<Boolean> = emptyList(),
+    /** Yes/no only: days since the latest yes up to the range's end; null when none. */
+    val daysSinceYes: Int? = null,
 )
 
 data class MacroCard(
@@ -327,14 +331,16 @@ class MetricsViewModel(private val c: AppContainer) : ScreenViewModel(c.actions)
             DailyMetricCard(
                 def = def,
                 series = when {
-                    yesNo -> DailyMetrics.weeklyYesShare(values, s.from, s.to)
+                    yesNo -> DailyMetrics.rollingYesDays(values, s.from, s.to)
                     smoothed -> Metrics.rollingAverage(values, s.from, s.to)
                     else -> dates.map { values[it] }
                 },
-                average = inRange.takeIf { it.isNotEmpty() }?.let { v -> if (yesNo) 100.0 * v.count { it == 1.0 } / v.size else v.average() },
+                average = inRange.takeIf { it.isNotEmpty() }?.let { v -> if (yesNo) 7.0 * v.count { it == 1.0 } / v.size else v.average() },
                 logged = inRange.size,
                 days = dates.size,
                 smoothed = smoothed,
+                yesDays = if (yesNo) DailyMetrics.yesDays(values, s.from, s.to) else emptyList(),
+                daysSinceYes = if (yesNo) DailyMetrics.daysSinceYes(values, s.to) else null,
             )
         }
 

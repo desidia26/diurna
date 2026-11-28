@@ -168,10 +168,20 @@ private fun DailyMetricCardView(card: DailyMetricCard, from: LocalDate, to: Loca
             return@SectionCard
         }
         if (def.kind == DailyMetrics.Kind.YES_NO) {
-            Stat(avg?.let { "${it.roundToInt()}%" } ?: "—", "of answered days yes", c.primary)
-            BarChart(card.series.map { it ?: 0.0 }, description = "${def.name}, percent yes per week, $range", label = { "${it.roundToInt()}%" })
+            val since = card.daysSinceYes?.let { if (it == 0) "last yes today" else "last yes $it ${if (it == 1) "day" else "days"} ago" }
+            Stat(avg?.let { "%.1f".format(it) } ?: "—", listOfNotNull("days a week", since).joinToString(" · "), c.primary)
+            LineChart(
+                listOf(LineSeries(card.series, c.primary)),
+                description = "${def.name}, yes days a week over the trailing 7 days, with a mark on each yes day, $range",
+                yRange = 0.0..7.0,
+                label = { DailyMetrics.number(it) },
+                ticks = card.yesDays,
+            )
             ChartDates(from.short(), to.short())
-            Hint("One bar per week; a week with no answers shows empty.")
+            Hint(
+                if (card.series.all { it == null }) "The line appears once a week has ${Metrics.AVG_MIN_POINTS} days answered. Marks show each yes."
+                else "Line: yes days in each trailing week · marks: each yes"
+            )
             return@SectionCard
         }
         val scale = def.kind == DailyMetrics.Kind.SCALE
