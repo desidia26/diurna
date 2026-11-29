@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -56,6 +57,7 @@ private fun DailyMetricRow.detail(): String = listOfNotNull(
         Kind.YES_NO -> "yes / no"
         Kind.TEXT -> "text"
         Kind.LOG -> "log"
+        Kind.TALLY -> "tally" + (def.unit?.let { " ($it)" } ?: "")
     },
     "archived".takeIf { def.archived },
     if (days > 0) "logged on $days ${if (days == 1) "day" else "days"}" else "nothing logged",
@@ -133,6 +135,8 @@ private fun MetricEditor(
     var steps by remember { mutableStateOf(row.def.scaleMax) }
     var words by remember { mutableStateOf(List(row.def.scaleMax) { row.def.words.getOrElse(it) { "" } }) }
     var unit by remember { mutableStateOf(row.def.unit ?: "") }
+    var quickAdd by remember { mutableStateOf(row.def.quickAdd?.let(DailyMetrics::number) ?: "") }
+    var goal by remember { mutableStateOf(row.def.goal?.let(DailyMetrics::number) ?: "") }
     var problem by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -156,6 +160,7 @@ private fun MetricEditor(
                         Kind.YES_NO -> "Did it happen today, like taking meds or meditating."
                         Kind.TEXT -> "A few words or more, like what went well. Optional in the reminder."
                         Kind.LOG -> "Each time it happens, with the time and a note, like a headache. Never holds up the reminder."
+                        Kind.TALLY -> "Adds up through the day, like glasses of water or coffees. Each add keeps its time."
                     }
                 )
                 if (kind == Kind.SCALE) {
@@ -180,10 +185,22 @@ private fun MetricEditor(
                         }
                     }
                 }
-                if (kind == Kind.NUMBER) {
+                if (kind == Kind.NUMBER || kind == Kind.TALLY) {
                     OutlinedTextField(
                         unit, { unit = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Unit (optional)") },
-                        placeholder = { Text("h, mg, glasses") }, singleLine = true,
+                        placeholder = { Text(if (kind == Kind.TALLY) "ml, cups" else "h, mg, glasses") }, singleLine = true,
+                    )
+                }
+                if (kind == Kind.TALLY) {
+                    OutlinedTextField(
+                        quickAdd, { quickAdd = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Quick add (optional)") },
+                        placeholder = { Text("1") }, singleLine = true,
+                        supportingText = { Text("The amount the one-tap button adds.") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    OutlinedTextField(
+                        goal, { goal = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Daily goal (optional)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                 }
                 if (locked) Hint("Type and steps are fixed: it's logged on ${row.days} ${if (row.days == 1) "day" else "days"}.")
@@ -204,6 +221,9 @@ private fun MetricEditor(
                         // All blank means numbers alone; a partial set keeps blanks where steps have no word.
                         words = words.takeIf { w -> w.any { it.isNotBlank() } } ?: emptyList(),
                         unit = unit,
+                        // Blank is no value; anything else that isn't a number is a problem, not silently dropped.
+                        quickAdd = quickAdd.parsedOr(),
+                        goal = goal.parsedOr(),
                     )
                     when (val r = onSave(def)) {
                         Result.Ok -> onDismiss()
@@ -215,3 +235,6 @@ private fun MetricEditor(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** Null when blank; NaN when it isn't a number, so the metric's problem check names it. */
+private fun String.parsedOr(): Double? = trim().ifEmpty { null }?.let { it.replace(',', '.').toDoubleOrNull() ?: Double.NaN }

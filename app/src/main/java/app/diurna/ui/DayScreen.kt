@@ -693,6 +693,7 @@ private fun CheckInCard(s: DayUi, vm: DayViewModel, onEdit: (EntryEdit) -> Unit)
                 DailyMetrics.Kind.NUMBER -> NumberMetricRow(s.date, m, v?.value) { vm.setMetric(m.id, it) }
                 DailyMetrics.Kind.YES_NO -> YesNoRow(m, v?.value) { vm.setMetric(m.id, it) }
                 DailyMetrics.Kind.TEXT -> TextMetricRow(s.date, m, v?.text) { vm.setMetricText(m.id, it) }
+                DailyMetrics.Kind.TALLY -> {}
                 DailyMetrics.Kind.LOG -> LogMetricRow(
                     m, ci.entries[m.id].orEmpty(), today = s.date == s.today,
                     onLogNow = { vm.logNow(m) }, onEdit = { e -> onEdit(EntryEdit(m, e)) },

@@ -2,6 +2,7 @@ package app.diurna.domain
 
 import app.diurna.domain.DailyMetrics.Def
 import app.diurna.domain.DailyMetrics.Kind
+import app.diurna.domain.DailyMetrics.TallyEntry
 import app.diurna.domain.DailyMetrics.Value
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -202,5 +203,66 @@ class DailyMetricsTest {
         val mon = LocalDate.of(2026, 10, 12)
         val dates = listOf(mon.minusDays(1), mon, mon.plusDays(6), mon.plusDays(6), mon.plusDays(15), mon.plusDays(30))
         assertEquals("the day before the range doesn't count", listOf(3, 0, 1), DailyMetrics.weeklyCounts(dates, mon, mon.plusDays(15)))
+    }
+
+    private val water = Def(7, "Water", Kind.TALLY, unit = "ml", quickAdd = 250.0, goal = 2000.0)
+    private val pushups = Def(8, "Push-ups", Kind.TALLY)
+    private val adds = listOf(TallyEntry(1, "08:10", 500.0), TallyEntry(3, "16:05", 250.0), TallyEntry(2, "11:45", 250.0))
+
+    @Test fun tallyIsNeverMissing() {
+        assertEquals(emptyList<Def>(), DailyMetrics.missing(listOf(water), emptyMap()))
+        assertTrue(DailyMetrics.complete(listOf(water, pushups), emptyMap()))
+    }
+
+    @Test fun amountsMustBePositiveAndCapped() {
+        listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, 1_000_001.0).forEach { assertNull("$it", DailyMetrics.cleanAmount(it)) }
+        assertNull(DailyMetrics.cleanAmount(null))
+        assertEquals(250.0, DailyMetrics.cleanAmount(250.0)!!, 0.0)
+        assertEquals(0.5, DailyMetrics.cleanAmount(0.5)!!, 0.0)
+        assertNull("a tally has no single value", DailyMetrics.cleanValue(water, 3.0))
+    }
+
+    @Test fun quickAddIsOneWhenNotSet() {
+        assertEquals(250.0, DailyMetrics.quickAmount(water), 0.0)
+        assertEquals(1.0, DailyMetrics.quickAmount(pushups), 0.0)
+    }
+
+    @Test fun totalsAndTheSecondLine() {
+        assertEquals(1000.0, DailyMetrics.total(adds), 0.0)
+        assertEquals(0.0, DailyMetrics.total(emptyList()), 0.0)
+        assertEquals("3 adds · last 16:05", DailyMetrics.tallyLine(adds, today = true))
+        assertEquals("1 add · last 08:10", DailyMetrics.tallyLine(adds.take(1), today = false))
+        assertEquals("none yet", DailyMetrics.tallyLine(emptyList(), today = true))
+        assertEquals("none", DailyMetrics.tallyLine(emptyList(), today = false))
+        assertEquals("1500 ml", DailyMetrics.amount(water, 1500.0))
+        assertEquals("2.5", DailyMetrics.amount(pushups, 2.5))
+    }
+
+    @Test fun dailyTotalsAreZeroOnEmptyDays() {
+        val mon = LocalDate.of(2026, 10, 12)
+        val added = listOf(mon to 500.0, mon to 250.0, mon.plusDays(2) to 1.0, mon.minusDays(1) to 9.0)
+        assertEquals(listOf(750.0, 0.0, 1.0), DailyMetrics.dailyTotals(added, mon, mon.plusDays(2)))
+    }
+
+    @Test fun weeklyAveragesDivideByTheWeeksDaysInRange() {
+        val wed = LocalDate.of(2026, 10, 14)
+        // Wed..Sun of one week (5 days), then Monday of the next (1 day).
+        val added = listOf(wed to 700.0, wed.minusDays(1) to 50.0)
+        assertEquals(listOf(140.0, 0.0), DailyMetrics.weeklyDailyAverages(added, wed, wed.plusDays(5)))
+    }
+
+    @Test fun summaryShowsTallyTotals() {
+        assertEquals("Not rated yet", DailyMetrics.summary(listOf(mood, water), emptyMap(), tallyTotals = mapOf(7L to 0.0)))
+        assertEquals("Mood not rated · Water 1500 ml", DailyMetrics.summary(listOf(mood, water), emptyMap(), tallyTotals = mapOf(7L to 1500.0)))
+        assertEquals("Mood 4 good · Water 0 ml", DailyMetrics.summary(listOf(mood, water), mapOf(1L to Value(4.0))))
+        assertEquals("Push-ups 60", DailyMetrics.summary(listOf(pushups), emptyMap(), tallyTotals = mapOf(8L to 60.0)))
+    }
+
+    @Test fun problemChecksQuickAddAndGoal() {
+        assertNull(DailyMetrics.problem(water, emptyList()))
+        assertNull(DailyMetrics.problem(pushups, emptyList()))
+        assertEquals("Quick add must be a number above 0.", DailyMetrics.problem(water.copy(quickAdd = 0.0), emptyList()))
+        assertEquals("The goal must be a number above 0.", DailyMetrics.problem(water.copy(goal = -5.0), emptyList()))
+        assertEquals("Keep the unit to ${DailyMetrics.UNIT_MAX} characters.", DailyMetrics.problem(water.copy(unit = "x".repeat(13)), emptyList()))
     }
 }
