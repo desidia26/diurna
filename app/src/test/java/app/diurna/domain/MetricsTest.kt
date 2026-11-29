@@ -2,6 +2,7 @@ package app.diurna.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -39,10 +40,27 @@ class MetricsTest {
         assertEquals(100.0, Metrics.e1rm(100.0, 1)!!, 1e-9)
         assertEquals(216.0, Metrics.e1rm(180.0, 6)!!, 1e-9)
         assertEquals(140.0, Metrics.e1rm(100.0, 12)!!, 1e-9)
-        assertNull("Epley is unreliable past 12 reps", Metrics.e1rm(100.0, 13))
+        assertNull("past ${Metrics.E1RM_MAX_REPS} reps it's endurance, not strength", Metrics.e1rm(100.0, Metrics.E1RM_MAX_REPS + 1))
         assertNull(Metrics.e1rm(100.0, 0))
         assertNull(Metrics.e1rm(null, 5))
         assertNull("bodyweight sets have no weight", Metrics.e1rm(0.0, 5))
+    }
+
+    @Test fun e1rmPastTwelveRepsFollowsLombardiFromEpleysValue() {
+        // 140 × (20/12)^0.1
+        assertEquals(147.3, Metrics.e1rm(100.0, 20)!!, 0.05)
+        assertEquals(140.0 * Math.pow(30 / 12.0, 0.1), Metrics.e1rm(100.0, 30)!!, 1e-9)
+        assertTrue("well under Epley's 166.7 at 20 reps", Metrics.e1rm(100.0, 20)!! < 150.0)
+    }
+
+    @Test fun e1rmNeverDropsForAnExtraRep() {
+        val byReps = (1..Metrics.E1RM_MAX_REPS).map { Metrics.e1rm(100.0, it)!! }
+        byReps.zipWithNext().forEach { (a, b) -> assertTrue("$a then $b", b > a) }
+    }
+
+    @Test fun highRepSessionNowHasAnE1rm() {
+        val s = Metrics.sessions(session(LocalDate.of(2026, 11, 1), 1, 60.0 to 15, 60.0 to 15)).single()
+        assertEquals(60.0 * 1.4 * Math.pow(15 / 12.0, 0.1), s.bestE1rm!!, 1e-9)
     }
 
     private var nextLogged = 1L
