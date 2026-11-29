@@ -145,11 +145,15 @@ private fun DailyMetricCardView(card: DailyMetricCard, from: LocalDate, to: Loca
     val def = card.def
     val verb = if (def.kind == DailyMetrics.Kind.SCALE) "rated" else "logged"
     val log = def.kind == DailyMetrics.Kind.LOG
-    SectionCard(def.name, chip = { Hint("${card.logged} of ${card.days} " + if (log) "days" else verb) }) {
+    val tally = def.kind == DailyMetrics.Kind.TALLY
+    SectionCard(def.name, chip = { Hint("${card.logged} of ${card.days} " + if (log || tally) "days" else verb) }) {
         if (card.logged == 0) {
             Hint(
-                if (log) "Nothing logged in this range. Tap Log now on the Day screen's Check-in card when it happens."
-                else "Nothing $verb in this range. Fill it in on the Day screen's Check-in card in the evening."
+                when {
+                    log -> "Nothing logged in this range. Tap Log now on the Day screen's Check-in card when it happens."
+                    tally -> "Nothing added in this range. Add to it on the Day screen's Check-in card through the day."
+                    else -> "Nothing $verb in this range. Fill it in on the Day screen's Check-in card in the evening."
+                }
             )
             return@SectionCard
         }
@@ -165,6 +169,22 @@ private fun DailyMetricCardView(card: DailyMetricCard, from: LocalDate, to: Loca
             )
             ChartDates(from.short(), to.short())
             Hint(if (card.smoothed) "One bar per week" else "One bar per day")
+            return@SectionCard
+        }
+        if (tally) {
+            Stat(
+                DailyMetrics.amount(def, ((avg ?: 0.0) * 10).roundToInt() / 10.0),
+                "a day · ${card.entries} ${if (card.entries == 1) "add" else "adds"}", c.primary,
+            )
+            StackedBarChart(
+                card.series.map { StackBar(listOf(it ?: 0.0)) }, colors = listOf(c.primary),
+                description = "${def.name}, ${if (card.smoothed) "average a day per week" else "total per day"}" +
+                    (def.goal?.let { ", goal ${DailyMetrics.number(it)}" } ?: "") + ", $range",
+                reference = def.goal,
+                label = { DailyMetrics.number(it) },
+            )
+            ChartDates(from.short(), to.short())
+            Hint((if (card.smoothed) "Average a day, one bar per week" else "One bar per day") + if (def.goal != null) " · dashed line: goal" else "")
             return@SectionCard
         }
         if (def.kind == DailyMetrics.Kind.YES_NO) {
