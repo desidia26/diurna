@@ -679,6 +679,7 @@ fun rememberFold(vm: DayViewModel, section: String, summary: String): Fold {
 private fun CheckInCard(s: DayUi, vm: DayViewModel, onEdit: (EntryEdit) -> Unit) {
     val ui by vm.checkIn.collectAsStateWithLifecycle()
     val ci = ui ?: return
+    val openTallies by vm.openTallies.collectAsStateWithLifecycle()
     // Everything archived: nothing to check in.
     if (ci.metrics.isEmpty()) return
     SectionCard(
@@ -693,7 +694,11 @@ private fun CheckInCard(s: DayUi, vm: DayViewModel, onEdit: (EntryEdit) -> Unit)
                 DailyMetrics.Kind.NUMBER -> NumberMetricRow(s.date, m, v?.value) { vm.setMetric(m.id, it) }
                 DailyMetrics.Kind.YES_NO -> YesNoRow(m, v?.value) { vm.setMetric(m.id, it) }
                 DailyMetrics.Kind.TEXT -> TextMetricRow(s.date, m, v?.text) { vm.setMetricText(m.id, it) }
-                DailyMetrics.Kind.TALLY -> {}
+                DailyMetrics.Kind.TALLY -> TallyMetricRow(
+                    m, ci.tallies[m.id].orEmpty(), today = s.date == s.today, open = m.id in openTallies,
+                    onToggle = { vm.toggleTally(m.id) }, onAdd = { vm.addTally(m.id, it) },
+                    onSetAmount = vm::setTallyAmount, onSetTime = vm::setTallyTime, onDelete = vm::deleteEntry,
+                )
                 DailyMetrics.Kind.LOG -> LogMetricRow(
                     m, ci.entries[m.id].orEmpty(), today = s.date == s.today,
                     onLogNow = { vm.logNow(m) }, onEdit = { e -> onEdit(EntryEdit(m, e)) },
