@@ -36,7 +36,7 @@ import app.diurna.domain.DailyMetrics
         MetricLogEntryEntity::class,
         SleepPeriodEntity::class,
     ],
-    version = 24,
+    version = 25,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDatabase.Migration1To2::class),
@@ -81,6 +81,8 @@ import app.diurna.domain.DailyMetrics
         AutoMigration(from = 22, to = 23),
         // v24: sleep sessions read from Health Connect (#117).
         AutoMigration(from = 23, to = 24),
+        // v25: tally metrics: an amount on each add (metric_log_entry), and a quick add and goal on the metric.
+        AutoMigration(from = 24, to = 25),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

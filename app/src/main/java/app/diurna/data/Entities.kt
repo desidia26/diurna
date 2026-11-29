@@ -602,19 +602,23 @@ data class IngredientNutritionCacheEntity(
 data class DailyMetricEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    /** [app.diurna.domain.DailyMetrics.Kind.key]: scale | number | yesno | text */
+    /** [app.diurna.domain.DailyMetrics.Kind.key]: scale | number | yesno | text | log | tally */
     val kind: String,
     /** Scale only: steps run 1..this. Locked once any value is logged, so old ratings keep their meaning. */
     @ColumnInfo(name = "scale_max") val scaleMax: Int? = null,
     /** Scale only: one word per step, newline-separated; null for numbers alone. */
     val words: String? = null,
-    /** Number only, e.g. "h" or "mg". */
+    /** Number and tally, e.g. "h" or "ml". */
     val unit: String? = null,
     /** "mood" / "energy" for the seeded two, so code can find them after a rename; null otherwise. */
     val key: String? = null,
     val position: Int,
     /** Off the Day screen and out of the reminder; values stay. */
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    /** Tally only: the one-tap amount; null adds 1. */
+    @ColumnInfo(name = "quick_add") val quickAdd: Double? = null,
+    /** Tally only: a daily target. */
+    val goal: Double? = null,
 )
 
 /**
@@ -656,6 +660,8 @@ data class MetricLogEntryEntity(
     /** HH:mm, local. */
     val time: String,
     val note: String? = null,
+    /** Tally adds only (their notes stay null); null on log entries. */
+    val amount: Double? = null,
 )
 
 /**
