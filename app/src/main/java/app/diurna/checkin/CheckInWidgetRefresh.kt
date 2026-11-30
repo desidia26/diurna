@@ -12,6 +12,7 @@ import androidx.glance.appwidget.updateAll
 import androidx.room.InvalidationTracker
 import app.diurna.AppContainer
 import app.diurna.container
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.debounce
@@ -43,6 +44,8 @@ object CheckInWidgetRefresh {
             changes.receiveAsFlow().debounce(300).collect {
                 try {
                     if (hasWidgets(context)) CheckInWidget().updateAll(context)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w("Diurna", "Check-in widget refresh failed", e)
                 }
@@ -82,7 +85,13 @@ class CheckInWidgetMidnightReceiver : BroadcastReceiver() {
             try {
                 // Re-armed first so a failed draw doesn't end the nightly refresh.
                 CheckInWidgetRefresh.scheduleMidnight(context)
-                CheckInWidget().updateAll(context)
+                try {
+                    CheckInWidget().updateAll(context)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Diurna", "Check-in widget midnight refresh failed", e)
+                }
             } finally {
                 pending.finish()
             }

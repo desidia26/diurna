@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun openIfAsked(intent: Intent?) {
         intent ?: return
+        // Reopened from Recents, the launch intent comes back with yesterday's date and Setup page.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         intent.getStringExtra(EXTRA_SETUP_PAGE)?.takeIf { it in SetupPages }?.let {
             setupRequest = SetupRequest((setupRequest?.n ?: 0) + 1, it)
             return
