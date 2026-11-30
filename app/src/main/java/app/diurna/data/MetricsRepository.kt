@@ -18,6 +18,7 @@ class MetricsRepository(db: AppDatabase) {
     private val food = db.foodDao()
     private val dailyMetrics = db.dailyMetricDao()
     private val deloads = db.deloadDao()
+    private val resets = db.exerciseResetDao()
 
     /** The range's days, plus the 6 before [from] so the first 7-day averages have a full window. */
     data class Snapshot(
@@ -26,6 +27,8 @@ class MetricsRepository(db: AppDatabase) {
         val days: List<DayEntity>,
         val sessions: List<Metrics.Session>,
         val cardio: List<Cardio.Session> = emptyList(),
+        /** Form resets per exercise, oldest first. */
+        val resets: Map<Long, List<ExerciseResetEntity>> = emptyMap(),
         /** Estimated food macros in the range, keyed by day. Empty when nothing was logged. */
         val macros: Map<LocalDate, Metrics.MacroStack> = emptyMap(),
         /** Same days as [macros], with gram totals including optional sub-macros (null = unknown). */
@@ -40,15 +43,26 @@ class MetricsRepository(db: AppDatabase) {
         val checkInEntries: List<MetricLogEntryEntity> = emptyList(),
         /** Mondays of deload weeks touching the range. */
         val deloads: Set<LocalDate> = emptySet(),
-    )
+    ) {
+        val resetDates: Map<Long, List<LocalDate>> = resets.mapValues { (_, r) -> r.map { LocalDate.parse(it.date) } }
+    }
 
-    data class Training(val lifting: List<Metrics.Session>, val cardio: List<Cardio.Session>)
+    data class Training(
+        val lifting: List<Metrics.Session>,
+        val cardio: List<Cardio.Session>,
+        /** Form resets per exercise, oldest first. */
+        val resets: Map<Long, List<ExerciseResetEntity>> = emptyMap(),
+    ) {
+        val resetDates: Map<Long, List<LocalDate>> = resets.mapValues { (_, r) -> r.map { LocalDate.parse(it.date) } }
+    }
 
     /** Every lifting session ever logged; PRs are judged against all of it. */
     val sessions: Flow<List<Metrics.Session>> get() = training.map { it.lifting }
 
     /** Lifting and cardio sessions, each judged against all of their own history. */
-    val training: Flow<Training> = workouts.observeSetRows().map(::split)
+    val training: Flow<Training> = combine(workouts.observeSetRows(), resets.observeAll()) { rows, r ->
+        split(rows).copy(resets = r.groupBy { it.exerciseId })
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(range: Metrics.Range, today: LocalDate): Flow<Snapshot> =
@@ -68,7 +82,7 @@ class MetricsRepository(db: AppDatabase) {
                 food.observeEstimatedFoodCount(),
             ) { (rows, checkIn, deloadSet), t, macros, foodCount ->
                 Snapshot(
-                    from, today, rows, t.lifting, t.cardio,
+                    from, today, rows, t.lifting, t.cardio, t.resets,
                     macros = macros.associate { row ->
                         val d = LocalDate.parse(row.date)
                         d to Metrics.macroKcal(

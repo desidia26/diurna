@@ -200,7 +200,13 @@ data class MetricsUi(
 
 enum class LiftMetric(val label: String) { E1RM("e1RM"), VOLUME("Volume") }
 
-data class SessionRow(val date: LocalDate, val sets: String, val e1rm: Double?, val volume: Double, val pr: Boolean, val deload: Boolean = false)
+data class SessionRow(
+    val date: LocalDate, val sets: String, val e1rm: Double?, val volume: Double, val pr: Boolean, val deload: Boolean = false,
+    /** First session after a form reset, which started its records over. */
+    val afterReset: Boolean = false,
+)
+
+data class ResetRow(val id: Long, val date: LocalDate, val note: String?)
 
 data class ExerciseDetail(
     val exerciseId: Long,
@@ -212,7 +218,16 @@ data class ExerciseDetail(
     val last: LocalDate?,
     val current: Double?,
     val change: Double?,
-    // Records are all-time, not just the range.
+    /**
+     * Indexes into [values] where a run after a form reset begins; e1RM only. The chart fades what
+     * comes before the last one, and [current] and [change] only look at what comes after it.
+     */
+    val resetMarks: List<Int> = emptyList(),
+    /** The latest form reset; records count from it. Null when never reset. */
+    val recordsSince: LocalDate? = null,
+    /** Every form reset, newest first. */
+    val resets: List<ResetRow> = emptyList(),
+    // Records are all-time (since the latest reset), not just the range.
     val bestE1rm: Pair<Double, LocalDate>?,
     val heaviest: Pair<String, LocalDate>?,
     val bestVolume: Pair<Double, LocalDate>?,
@@ -281,6 +296,8 @@ class MetricsViewModel(private val c: AppContainer) : ScreenViewModel(c.actions)
     fun openExercise(id: Long) { metric.value = LiftMetric.E1RM; openExercise.value = id }
     fun closeExercise() { openExercise.value = null; openCardio.value = null }
     fun setMetric(m: LiftMetric) { metric.value = m }
+    fun markReset(exerciseId: Long, date: LocalDate, note: String) = io("metrics.mark_reset") { c.library.markReset(exerciseId, date, note) }
+    fun removeReset(id: Long) = io("metrics.remove_reset") { c.library.removeReset(id) }
 
     private fun build(
         range: Metrics.Range,
@@ -363,7 +380,7 @@ class MetricsViewModel(private val c: AppContainer) : ScreenViewModel(c.actions)
         }
 
         val sessions = s.sessions.filter { it.date in s.from..s.to }
-        val prs = Metrics.prs(s.sessions).filter { it.session.date in s.from..s.to }
+        val prs = Metrics.prs(s.sessions, s.resetDates).filter { it.session.date in s.from..s.to }
         val weeks = Metrics.weeklyVolume(s.sessions, s.from, s.to, s.deloads)
         val thisWeek = weeks.lastOrNull()?.volume ?: 0.0
         val training = TrainingCard(
@@ -376,7 +393,9 @@ class MetricsViewModel(private val c: AppContainer) : ScreenViewModel(c.actions)
 
         val lifts = Metrics.mostLogged(s.sessions, s.from, s.to, n = Int.MAX_VALUE).map { u ->
             val own = sessions.filter { it.exerciseId == u.exerciseId }
-            val spark = own.map { it.bestE1rm }
+            // The trend only covers the current run; what came before a reset isn't comparable.
+            val since = s.resetDates[u.exerciseId]?.maxOrNull()
+            val spark = own.map { x -> x.bestE1rm?.takeIf { since == null || x.date >= since } }
             LiftRow(
                 exerciseId = u.exerciseId,
                 name = u.name,
@@ -551,25 +570,36 @@ class MetricsViewModel(private val c: AppContainer) : ScreenViewModel(c.actions)
     }
 
     private fun detail(id: Long, metric: LiftMetric, s: MetricsRepository.Snapshot): ExerciseDetail? {
-        val all = s.sessions.filter { it.exerciseId == id }
-        if (all.isEmpty()) return null
-        val prDates = Metrics.prs(s.sessions).filter { it.session.exerciseId == id }.map { it.session.loggedId }.toSet()
-        val ranged = all.filter { it.date in s.from..s.to }
+        val every = s.sessions.filter { it.exerciseId == id }
+        if (every.isEmpty()) return null
+        val resetDates = s.resetDates[id].orEmpty()
+        val all = Metrics.sinceReset(every, resetDates)
+        val prDates = Metrics.prs(s.sessions, s.resetDates).filter { it.session.exerciseId == id }.map { it.session.loggedId }.toSet()
+        val ranged = every.filter { it.date in s.from..s.to }
         val values = ranged.map { if (metric == LiftMetric.E1RM) it.bestE1rm else it.volume.takeIf { v -> v > 0 } }
+        val marks = Metrics.resetMarks(ranged.map { it.date }, resetDates)
+        val starts = Metrics.resetMarks(every.map { it.date }, resetDates).mapTo(mutableSetOf()) { every[it].loggedId }
+        val trend = if (metric == LiftMetric.E1RM) values.drop(marks.lastOrNull() ?: 0) else values
         return ExerciseDetail(
             exerciseId = id,
-            name = all.last().name,
+            name = every.last().name,
             metric = metric,
             values = values,
             first = ranged.firstOrNull()?.date,
             last = ranged.lastOrNull()?.date,
             current = values.lastOrNull { it != null },
-            change = Metrics.change(values),
+            change = Metrics.change(trend),
+            resetMarks = if (metric == LiftMetric.E1RM) marks else emptyList(),
+            recordsSince = resetDates.maxOrNull(),
+            resets = s.resets[id].orEmpty().reversed().map { ResetRow(it.id, LocalDate.parse(it.date), it.note) },
             bestE1rm = all.filter { it.bestE1rm != null }.maxByOrNull { it.bestE1rm!! }?.let { it.bestE1rm!! to it.date },
             heaviest = all.filter { it.topSet != null }.maxByOrNull { it.topWeight!! }?.let { setText(it.topSet!!) to it.date },
             bestVolume = all.filter { it.volume > 0 }.maxByOrNull { it.volume }?.let { it.volume to it.date },
             sessions = ranged.reversed().map { x ->
-                SessionRow(x.date, x.sets.filter { it.reps != null }.joinToString(" · ", transform = ::setText), x.bestE1rm, x.volume, x.loggedId in prDates, Metrics.weekOf(x.date) in s.deloads)
+                SessionRow(
+                    x.date, x.sets.filter { it.reps != null }.joinToString(" · ", transform = ::setText), x.bestE1rm, x.volume,
+                    x.loggedId in prDates, Metrics.weekOf(x.date) in s.deloads, afterReset = x.loggedId in starts,
+                )
             },
         )
     }

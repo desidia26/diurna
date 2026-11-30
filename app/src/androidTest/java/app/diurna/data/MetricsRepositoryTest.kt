@@ -33,6 +33,29 @@ class MetricsRepositoryTest {
         assertEquals("Dips last week had no reps, so it isn't a session", 3, sessions.size)
     }
 
+    @Test fun aFormResetRestartsRecordsButNotVolume() = runTest {
+        val push = t.template("Push A", "Bench press")
+        t.days.startWorkout(lastWeek, push)
+        t.fill(lastWeek, "Bench press", 200.0, 5)
+        t.days.startWorkout(mon, push)
+        t.fill(mon, "Bench press", 150.0, 5)
+        val bench = t.metrics.sessions.first().first().exerciseId
+        t.library.markReset(bench, mon, "  strict   pause ")
+        t.library.markReset(bench, mon, "strict pause, no bounce") // same day: replaces the note
+        t.days.startWorkout(mon.plusDays(7), push)
+        t.fill(mon.plusDays(7), "Bench press", 155.0, 5)
+
+        val training = t.metrics.training.first()
+        val resets = training.resets.getValue(bench)
+        assertEquals(listOf("strict pause, no bounce"), resets.map { it.note })
+        assertEquals(listOf(mon.plusDays(7)), Metrics.prs(training.lifting, training.resetDates).map { it.session.date })
+        assertEquals("volume still counts every session", 3, training.lifting.count { it.volume > 0 })
+
+        t.library.removeReset(resets.single().id)
+        val after = t.metrics.training.first()
+        assertEquals("no PR once the reset is gone", emptyList<Metrics.Pr>(), Metrics.prs(after.lifting, after.resetDates))
+    }
+
     @Test fun deletedSetsDropOut() = runTest {
         val push = t.template("Push A", "Bench press")
         t.days.startWorkout(mon, push)

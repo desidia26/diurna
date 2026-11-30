@@ -806,6 +806,19 @@ interface DeloadDao {
 }
 
 @Dao
+interface ExerciseResetDao {
+    @Query("SELECT * FROM exercise_reset ORDER BY exercise_id, date")
+    fun observeAll(): Flow<List<ExerciseResetEntity>>
+
+    /** Re-marking a day replaces its note. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(reset: ExerciseResetEntity)
+
+    @Query("DELETE FROM exercise_reset WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
 interface SleepDao {
     @Query("SELECT * FROM sleep_period WHERE date BETWEEN :from AND :to ORDER BY date, bed_start")
     fun observeRange(from: String, to: String): Flow<List<SleepPeriodEntity>>
