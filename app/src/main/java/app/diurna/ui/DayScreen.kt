@@ -82,6 +82,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -155,8 +156,11 @@ fun DayScreen(
         start = 16.dp, end = 16.dp, top = contentPadding.calculateTopPadding() + 16.dp,
         bottom = contentPadding.calculateBottomPadding() + 16.dp,
     )
-    // Check-in's place in the list below; the reminder and the widget scroll there.
-    val checkInIndex = (if (armed == ArmedState.NeedsPorchCode) 1 else 0) + 1 + (if (s.date != s.today) 1 else 0) + 3
+    // Check-in's place in the list below; the reminder and the widget scroll there. LazyListState only
+    // knows keys of items on screen, so it's counted, and read when the scroll runs, not when it was asked.
+    val checkInIndex by rememberUpdatedState(
+        (if (armed == ArmedState.NeedsPorchCode) 1 else 0) + 1 + (if (s.date != s.today) 1 else 0) + 3,
+    )
     val listState = rememberLazyListState()
     val checkInScroll by vm.checkInScroll.collectAsStateWithLifecycle()
     val selected by vm.selectedDate.collectAsStateWithLifecycle()
@@ -169,7 +173,7 @@ fun DayScreen(
         // The card is empty until its metrics load, and scrolling then stops short; none at all, nothing to show.
         withTimeoutOrNull(2_000) { vm.checkIn.first { it != null } }?.takeIf { it.metrics.isNotEmpty() } ?: return@LaunchedEffect
         // With Sleep open the list isn't composed yet; wait for it to hold the card, and a frame for the card to fill.
-        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > checkInIndex }
+        snapshotFlow { listState.layoutInfo.totalItemsCount > checkInIndex }.first { it }
         withFrameNanos { }
         listState.animateScrollToItem(checkInIndex)
     }
@@ -180,6 +184,7 @@ fun DayScreen(
         return
     }
     Box(Modifier.fillMaxSize()) {
+    // Adding, removing or reordering items above Check-in must update checkInIndex above.
     LazyColumn(
         state = listState,
         contentPadding = listPadding,
