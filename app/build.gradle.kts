@@ -150,6 +150,8 @@ dependencies {
         implementation(libs.kotlinx.serialization.core)
     }
     implementation(libs.androidx.work.runtime.ktx)
+    // The home-screen Check-in widget.
+    implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.health.connect.client)
     // Declared so the app and its device tests share one version; otherwise the app gets whatever
     // AndroidX pulls in, and kotlinx-coroutines-test calls methods that version lacks.
@@ -168,6 +170,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.androidx.glance.appwidget.testing)
 }
 
 

@@ -134,6 +134,20 @@
             android:name=".checkin.CheckInReceiver"
             android:exported="false" />
 
+        <!-- The home-screen Check-in widget. Exported because the launcher sends it APPWIDGET_UPDATE;
+             it only re-renders. Its buttons are immutable PendingIntents into Glance's unexported
+             callback receiver, so no other app can write check-in data through it. -->
+        <receiver
+            android:name=".checkin.CheckInWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/checkin_widget_info" />
+        </receiver>
+
         <receiver
             android:name=".alarm.BootReceiver"
             android:exported="true">
