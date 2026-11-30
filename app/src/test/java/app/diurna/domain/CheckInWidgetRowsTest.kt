@@ -55,4 +55,24 @@ class CheckInWidgetRowsTest {
         val defs = listOf(Def(1, "Mood", Kind.SCALE), Def(2, "Notes", Kind.TEXT))
         assertTrue(CheckInWidgetRows.rows(defs, emptyMap(), emptyMap()).isEmpty())
     }
+
+    private fun yesNos(n: Int) = (1..n).map { CheckInWidgetRows.YesNo(it.toLong(), "M$it", null) }
+
+    @Test fun fitKeepsAllRowsThatFit() {
+        val rows = yesNos(3)
+        assertEquals(rows to 0, CheckInWidgetRows.fit(rows, 3))
+        assertEquals(rows to 0, CheckInWidgetRows.fit(rows, 5))
+    }
+
+    @Test fun fitLeavesRoomForTheMoreLine() {
+        val rows = yesNos(5)
+        assertEquals(rows.take(2) to 3, CheckInWidgetRows.fit(rows, 3))
+    }
+
+    @Test fun fitShowsAtLeastOneLine() {
+        val rows = yesNos(4)
+        assertEquals(rows.take(1) to 0, CheckInWidgetRows.fit(rows.take(1), 0))
+        assertEquals(emptyList<CheckInWidgetRows.Row>() to 4, CheckInWidgetRows.fit(rows, 0))
+        assertEquals(emptyList<CheckInWidgetRows.Row>() to 4, CheckInWidgetRows.fit(rows, 1))
+    }
 }

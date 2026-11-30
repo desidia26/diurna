@@ -24,9 +24,9 @@ class CheckInWidgetLiveTest {
     private val day = LocalDate.of(2026, 11, 29)
     private fun water(total: String) = listOf(CheckInWidgetRows.Tally(2, "Water", total, "+1", 1.0))
 
-    private val realToday = widgetToday
-    @Before fun pinToday() { widgetToday = { day } }
-    @After fun restoreToday() { widgetToday = realToday }
+    private val realNow = widgetNow
+    @Before fun pinToday() { widgetNow = { day.atTime(12, 0) } }
+    @After fun restoreToday() { widgetNow = realNow }
 
     private var seen: Pair<LocalDate, List<CheckInWidgetRows.Row>?>? = null
 

@@ -1,5 +1,6 @@
 package app.diurna.checkin
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -13,18 +14,18 @@ import androidx.glance.ButtonDefaults
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.lazy.LazyColumn
-import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -33,6 +34,7 @@ import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
@@ -51,17 +53,23 @@ import kotlinx.coroutines.flow.flow
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-/** Today for the widget's taps; tests swap it so a write's day can be checked. */
-internal var widgetToday: () -> LocalDate = LocalDate::now
+/** The clock for the widget's taps; tests swap it so a write's day can be checked. */
+internal var widgetNow: () -> LocalDateTime = LocalDateTime::now
+
+internal fun widgetToday(): LocalDate = widgetNow().toLocalDate()
 
 private val HourMinute = DateTimeFormatter.ofPattern("HH:mm")
 
 private val MetricId = ActionParameters.Key<Long>("metricId")
 private val Answer = ActionParameters.Key<Boolean>("answer")
 private val Amount = ActionParameters.Key<Double>("amount")
+
+// Fixed heights, so the rows that fit can be counted from the widget's size.
+private val Pad = 12.dp
+private val HeaderHeight = 24.dp
+private val RowHeight = 48.dp
 
 // The app's theme colors (ui/theme/Theme.kt): Glance can't read MaterialTheme.
 private val Ground = ColorProvider(Color(0xFF17171C))
@@ -71,27 +79,42 @@ private val OnPurple = ColorProvider(Color(0xFF1A1033))
 private val White = ColorProvider(Color(0xFFECECF1))
 private val Muted = ColorProvider(Color(0xFF9A9AA6))
 
-/** Home-screen Check-in: today's yes/no and tally metrics, one tap each. */
+/**
+ * Home-screen Check-in: today's yes/no and tally metrics, one tap each.
+ *
+ * A plain Column, not a LazyColumn: Glance's lazy lists click through one mutable fill-in
+ * PendingIntent template that a widget host could redirect, while plain clickables each get their
+ * own immutable one. So it shows the rows that fit and links to the app for the rest.
+ */
 class CheckInWidget : GlanceAppWidget() {
+    // Composed for the size the launcher gives it, so LocalSize is the widget's real size.
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val metrics = context.container.dailyMetrics
         provideContent { Live(metrics::observeWidgetRows) }
     }
 
-    /** Nothing is drawn until the first rows arrive, so the empty-state hint never flashes. */
+    /** Only the header until the first rows arrive, so the empty-state hint never flashes. */
     @Composable
     private fun Live(rowsFor: (LocalDate) -> Flow<List<CheckInWidgetRows.Row>>) {
         val (today, rows) = liveRows(rowsFor, days())
-        rows?.let { Content(it, today) }
+        Content(rows, today)
     }
 
     @Composable
-    internal fun Content(rows: List<CheckInWidgetRows.Row>, today: LocalDate = widgetToday()) {
+    internal fun Content(rows: List<CheckInWidgetRows.Row>?, today: LocalDate = widgetToday()) {
         val context = LocalContext.current
         Column(
-            GlanceModifier.fillMaxSize().appWidgetBackground().background(Ground).cornerRadius(16.dp).padding(12.dp),
+            GlanceModifier.fillMaxSize().appWidgetBackground().background(Ground).cornerRadius(16.dp).padding(Pad),
         ) {
-            Text("Check-in · Today", GlanceModifier.padding(bottom = 6.dp), style = TextStyle(color = Muted, fontSize = 13.sp))
+            Text(
+                "Check-in · Today",
+                GlanceModifier.height(HeaderHeight),
+                style = TextStyle(color = Muted, fontSize = 13.sp),
+                maxLines = 1,
+            )
+            if (rows == null) return@Column
             if (rows.isEmpty()) {
                 Text(
                     CheckInWidgetRows.EMPTY,
@@ -99,12 +122,20 @@ class CheckInWidget : GlanceAppWidget() {
                     style = TextStyle(color = White, fontSize = 14.sp),
                 )
             } else {
-                LazyColumn(GlanceModifier.fillMaxSize()) {
-                    items(rows, itemId = { it.metricId }) { row ->
-                        when (row) {
-                            is CheckInWidgetRows.YesNo -> YesNoRow(context, today, row)
-                            is CheckInWidgetRows.Tally -> TallyRow(context, today, row)
-                        }
+                val lines = ((LocalSize.current.height - Pad * 2 - HeaderHeight) / RowHeight).toInt()
+                val (shown, hidden) = CheckInWidgetRows.fit(rows, lines)
+                shown.forEach { row ->
+                    when (row) {
+                        is CheckInWidgetRows.YesNo -> YesNoRow(context, today, row)
+                        is CheckInWidgetRows.Tally -> TallyRow(context, today, row)
+                    }
+                }
+                if (hidden > 0) {
+                    Row(
+                        GlanceModifier.fillMaxWidth().height(RowHeight).clickable(openCheckIn(context, today, null)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(CheckInWidgetRows.more(hidden), style = TextStyle(color = Purple, fontSize = 14.sp), maxLines = 1)
                     }
                 }
             }
@@ -113,7 +144,7 @@ class CheckInWidget : GlanceAppWidget() {
 
     @Composable
     private fun YesNoRow(context: Context, today: LocalDate, row: CheckInWidgetRows.YesNo) {
-        Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxWidth().height(RowHeight), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 row.name,
                 GlanceModifier.defaultWeight().clickable(openCheckIn(context, today, null)),
@@ -139,7 +170,7 @@ class CheckInWidget : GlanceAppWidget() {
 
     @Composable
     private fun TallyRow(context: Context, today: LocalDate, row: CheckInWidgetRows.Tally) {
-        Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxWidth().height(RowHeight), verticalAlignment = Alignment.CenterVertically) {
             Row(GlanceModifier.defaultWeight().clickable(openCheckIn(context, today, row.metricId)), verticalAlignment = Alignment.CenterVertically) {
                 Text(row.name, style = TextStyle(color = White, fontSize = 15.sp, fontWeight = FontWeight.Medium), maxLines = 1)
                 Spacer(GlanceModifier.width(8.dp))
@@ -148,6 +179,7 @@ class CheckInWidget : GlanceAppWidget() {
             Button(
                 row.addLabel,
                 actionRunCallback<AddTallyAction>(actionParametersOf(MetricId to row.metricId, Amount to row.amount)),
+                GlanceModifier.semantics { contentDescription = "Add ${row.addLabel.removePrefix("+")} to ${row.name}" },
                 colors = ButtonDefaults.buttonColors(Chip, White),
             )
         }
@@ -185,9 +217,19 @@ internal fun liveRows(
     return today to rows
 }
 
-/** Only re-renders (the launcher's APPWIDGET_UPDATE); every write comes through the callbacks below. */
+/**
+ * Only re-renders (the launcher's APPWIDGET_UPDATE); every write comes through the callbacks below.
+ * Never use lambda `clickable {}` actions in this widget: Glance runs them from ACTION_TRIGGER_LAMBDA
+ * on this receiver, which is exported, so any app could fire them.
+ */
 class CheckInWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CheckInWidget()
+
+    // Re-armed here too: any app can send this exported receiver a spoofed APPWIDGET_DISABLED.
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        CheckInWidgetRefresh.scheduleMidnight(context)
+    }
 
     // The first widget placed starts the midnight redraw; removing the last one stops it.
     override fun onEnabled(context: Context) {
@@ -216,7 +258,8 @@ class AddTallyAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[MetricId] ?: return
         val amount = parameters[Amount] ?: return
-        context.container.dailyMetrics.addTally(widgetToday(), id, LocalTime.now().format(HourMinute), amount)
+        val now = widgetNow()
+        context.container.dailyMetrics.addTally(now.toLocalDate(), id, now.format(HourMinute), amount)
         CheckInWidget().update(context, glanceId)
     }
 }

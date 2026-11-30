@@ -52,7 +52,7 @@ The maintainer picked A: seeing the current state is what makes a quick tap safe
 
 - **Home-screen widget**, built with Jetpack Glance.
 - **Yes/no and tally only** for now; log metrics stay out.
-- **Shows** every active (non-archived) yes/no and tally metric, in Setup's order. Adding the widget is the opt-in, so there's nothing to configure. The list scrolls when it doesn't fit.
+- **Shows** every active (non-archived) yes/no and tally metric, in Setup's order. Adding the widget is the opt-in, so there's nothing to configure. It shows as many as fit the widget's size, then "N more · open app", which opens the Check-in card.
 - **Yes/no row:** name, then `[Yes] [No]`. The chosen one is filled purple. Tapping it again clears it, the same as on Day.
 - **Tally row:** name, the day's total (`5`, or `5 / 8 gl` with a goal and unit), then one button labelled with the quick-add amount (`+1` when none is set, `+250` otherwise) that adds it at the current time.
 - **Tapping a row's name or total** opens the app on today's Check-in card, unfolded. For a tally row, that tally's list of adds opens too (`DayViewModel`'s open-tallies state), ready to fix or remove one. *(Builder's call.)*
@@ -73,6 +73,8 @@ The maintainer picked A: seeing the current state is what makes a quick tap safe
 ## Security
 
 - Every widget button is an immutable `PendingIntent` (Glance `actionRunCallback`) into a **non-exported** callback receiver, so other apps can't send write commands.
+- **No lazy list.** Inside a Glance `LazyColumn`, clicks go through one `FLAG_MUTABLE` fill-in `PendingIntent` template (to Glance's trampoline activity, with `FILL_IN_COMPONENT`), which a widget host could redirect to unexported components. The widget is a plain `Column`, where each clickable gets its own `FLAG_IMMUTABLE` `PendingIntent`, and Glance's exported `GlanceRemoteViewsService` is removed from the manifest (`tools:node="remove"`).
+- **No lambda actions** (`clickable {}`): Glance fires them from `ACTION_TRIGGER_LAMBDA` on the exported provider receiver, which any app can send.
 - The widget provider receiver must be **exported** (the launcher sends it `APPWIDGET_UPDATE`). It only re-renders and never writes, so a spoofed broadcast can at most cause a refresh. Update `security/apk-baseline.txt` (`scripts/check-apk <apk> --write-baseline`) and give the reason in the PR description.
 - The widget shows metric names and answers on the home screen, including the lock screen on devices with lock-screen widgets. That's the user's choice by placing it; note it in the What's new entry.
 - New dependency: `androidx.glance:glance-appwidget` (and `glance-appwidget-testing` for tests). Check OSV, and run `scripts/smoke` on a minified build, since Glance brings its own keep rules.

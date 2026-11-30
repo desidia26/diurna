@@ -16,6 +16,19 @@ object CheckInWidgetRows {
 
     const val EMPTY = "Add a yes/no or tally metric in Setup → Check-in"
 
+    /**
+     * The rows that fit [maxLines] lines (at least one), and how many are left out. When some are,
+     * the last line is kept for the "N more" link.
+     */
+    fun fit(rows: List<Row>, maxLines: Int): Pair<List<Row>, Int> {
+        val lines = maxLines.coerceAtLeast(1)
+        if (rows.size <= lines) return rows to 0
+        val shown = rows.take(lines - 1)
+        return shown to rows.size - shown.size
+    }
+
+    fun more(hidden: Int) = "$hidden more · open app"
+
     fun rows(
         defs: List<DailyMetrics.Def>,
         values: Map<Long, DailyMetrics.Value>,
