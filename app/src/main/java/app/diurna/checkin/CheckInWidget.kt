@@ -2,6 +2,9 @@ package app.diurna.checkin
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,8 +44,13 @@ import androidx.glance.unit.ColorProvider
 import app.diurna.MainActivity
 import app.diurna.container
 import app.diurna.domain.CheckInWidgetRows
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -66,12 +74,19 @@ private val Muted = ColorProvider(Color(0xFF9A9AA6))
 /** Home-screen Check-in: today's yes/no and tally metrics, one tap each. */
 class CheckInWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val rows = context.container.dailyMetrics.observeWidgetRows(widgetToday()).first()
-        provideContent { Content(rows) }
+        val metrics = context.container.dailyMetrics
+        provideContent { Live(metrics::observeWidgetRows) }
+    }
+
+    /** Nothing is drawn until the first rows arrive, so the empty-state hint never flashes. */
+    @Composable
+    private fun Live(rowsFor: (LocalDate) -> Flow<List<CheckInWidgetRows.Row>>) {
+        val (today, rows) = liveRows(rowsFor, days())
+        rows?.let { Content(it, today) }
     }
 
     @Composable
-    internal fun Content(rows: List<CheckInWidgetRows.Row>) {
+    internal fun Content(rows: List<CheckInWidgetRows.Row>, today: LocalDate = widgetToday()) {
         val context = LocalContext.current
         Column(
             GlanceModifier.fillMaxSize().appWidgetBackground().background(Ground).cornerRadius(16.dp).padding(12.dp),
@@ -87,8 +102,8 @@ class CheckInWidget : GlanceAppWidget() {
                 LazyColumn(GlanceModifier.fillMaxSize()) {
                     items(rows, itemId = { it.metricId }) { row ->
                         when (row) {
-                            is CheckInWidgetRows.YesNo -> YesNoRow(context, row)
-                            is CheckInWidgetRows.Tally -> TallyRow(context, row)
+                            is CheckInWidgetRows.YesNo -> YesNoRow(context, today, row)
+                            is CheckInWidgetRows.Tally -> TallyRow(context, today, row)
                         }
                     }
                 }
@@ -97,11 +112,11 @@ class CheckInWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun YesNoRow(context: Context, row: CheckInWidgetRows.YesNo) {
+    private fun YesNoRow(context: Context, today: LocalDate, row: CheckInWidgetRows.YesNo) {
         Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 row.name,
-                GlanceModifier.defaultWeight().clickable(openCheckIn(context, null)),
+                GlanceModifier.defaultWeight().clickable(openCheckIn(context, today, null)),
                 style = TextStyle(color = White, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1,
             )
@@ -123,9 +138,9 @@ class CheckInWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun TallyRow(context: Context, row: CheckInWidgetRows.Tally) {
+    private fun TallyRow(context: Context, today: LocalDate, row: CheckInWidgetRows.Tally) {
         Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(GlanceModifier.defaultWeight().clickable(openCheckIn(context, row.metricId)), verticalAlignment = Alignment.CenterVertically) {
+            Row(GlanceModifier.defaultWeight().clickable(openCheckIn(context, today, row.metricId)), verticalAlignment = Alignment.CenterVertically) {
                 Text(row.name, style = TextStyle(color = White, fontSize = 15.sp, fontWeight = FontWeight.Medium), maxLines = 1)
                 Spacer(GlanceModifier.width(8.dp))
                 Text(row.total, style = TextStyle(color = Muted, fontSize = 14.sp), maxLines = 1)
@@ -139,8 +154,35 @@ class CheckInWidget : GlanceAppWidget() {
     }
 
     // Glance gives each clickable its own data Uri, so two rows' intents never collapse into one.
-    private fun openCheckIn(context: Context, tallyId: Long?) =
-        actionStartActivity(MainActivity.showCheckInIntent(context, widgetToday(), tallyId))
+    private fun openCheckIn(context: Context, today: LocalDate, tallyId: Long?) =
+        actionStartActivity(MainActivity.showCheckInIntent(context, today, tallyId))
+}
+
+/**
+ * Today, again whenever it changes. Checked at least once a minute rather than slept until midnight,
+ * so a clock or time-zone change while the session is open is caught too.
+ */
+private fun days(): Flow<LocalDate> = flow {
+    while (true) {
+        emit(widgetToday())
+        val untilMidnight = Duration.between(LocalDateTime.now(), LocalDate.now().plusDays(1).atStartOfDay()).toMillis()
+        delay(untilMidnight.coerceIn(1_000, 60_000))
+    }
+}.distinctUntilChanged()
+
+/**
+ * Today and its rows, collected in the composition rather than loaded once in provideGlance: while
+ * Glance's session is alive, update() only recomposes, so rows read up front would stay as they
+ * were after the first tap. Rows are null until the day's first arrive.
+ */
+@Composable
+internal fun liveRows(
+    rowsFor: (LocalDate) -> Flow<List<CheckInWidgetRows.Row>>,
+    days: Flow<LocalDate>,
+): Pair<LocalDate, List<CheckInWidgetRows.Row>?> {
+    val today by remember { days }.collectAsState(widgetToday())
+    val rows by remember(today) { rowsFor(today) }.collectAsState(null)
+    return today to rows
 }
 
 /** Only re-renders (the launcher's APPWIDGET_UPDATE); every write comes through the callbacks below. */
