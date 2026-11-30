@@ -242,4 +242,61 @@ class DailyMetricRepositoryTest {
         repo.delete(w.id, mon)
         assertTrue(adds().isEmpty())
     }
+
+    private suspend fun addMeds(): Long {
+        assertEquals(Result.Ok, repo.add(Def(0, "Meds", Kind.YES_NO)))
+        return named("Meds").id
+    }
+
+    @Test fun toggleAnswerSetsClearsAndSwitches() = runTest {
+        val changed = mutableListOf<java.time.LocalDate>()
+        repo.onValueChanged = { changed += it }
+        val id = addMeds()
+        repo.toggleAnswer(mon, id, true)
+        assertEquals(1.0, values()[id]!!.value!!, 0.0)
+        repo.toggleAnswer(mon, id, true)
+        assertNull(values()[id])
+        repo.toggleAnswer(mon, id, false)
+        assertEquals(0.0, values()[id]!!.value!!, 0.0)
+        repo.toggleAnswer(mon, id, true)
+        assertEquals(1.0, values()[id]!!.value!!, 0.0)
+        assertEquals(listOf(mon, mon, mon, mon), changed)
+    }
+
+    @Test fun toggleAnswerUsesTheDateItIsGiven() = runTest {
+        val id = addMeds()
+        val tue = mon.plusDays(1)
+        repo.toggleAnswer(tue, id, true)
+        assertTrue(values().isEmpty())
+        assertEquals(1.0, repo.observeValues(tue).first()[id]!!.value!!, 0.0)
+    }
+
+    @Test fun toggleAnswerIgnoresOtherKinds() = runTest {
+        repo.toggleAnswer(mon, named("Mood").id, true)
+        assertTrue(values().isEmpty())
+    }
+
+    @Test fun archivedMetricsIgnoreWidgetWrites() = runTest {
+        val meds = addMeds()
+        assertEquals(Result.Ok, repo.add(Def(0, "Water", Kind.TALLY, unit = "ml", quickAdd = 250.0)))
+        val water = named("Water").id
+        repo.setArchived(meds, true, mon)
+        repo.setArchived(water, true, mon)
+        repo.toggleAnswer(mon, meds, true)
+        assertNull(repo.addTally(mon, water, "09:00", 250.0))
+        assertTrue(values().isEmpty())
+        assertTrue(repo.observeTallies(mon).first().isEmpty())
+    }
+
+    @Test fun widgetRowsFollowValuesAndAdds() = runTest {
+        val meds = addMeds()
+        assertEquals(Result.Ok, repo.add(Def(0, "Water", Kind.TALLY, unit = "ml", quickAdd = 250.0, goal = 2000.0)))
+        val water = named("Water").id
+        repo.toggleAnswer(mon, meds, false)
+        repo.addTally(mon, water, "09:00", 250.0)
+        val rows = repo.observeWidgetRows(mon).first()
+        assertEquals(listOf("Meds", "Water"), rows.map { it.name })
+        assertEquals(false, (rows[0] as app.diurna.domain.CheckInWidgetRows.YesNo).answer)
+        assertEquals("250 / 2000 ml", (rows[1] as app.diurna.domain.CheckInWidgetRows.Tally).total)
+    }
 }
