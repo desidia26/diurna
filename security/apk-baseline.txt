@@ -11,6 +11,7 @@ exported activity app.diurna.MainActivity
 exported receiver androidx.profileinstaller.ProfileInstallReceiver guarded-by android.permission.DUMP
 exported receiver androidx.work.impl.diagnostics.DiagnosticsReceiver guarded-by android.permission.DUMP
 exported receiver app.diurna.alarm.BootReceiver
+exported receiver app.diurna.checkin.CheckInWidgetReceiver
 exported service androidx.health.platform.client.impl.sdkservice.HealthDataSdkService
 exported service androidx.work.impl.background.systemjob.SystemJobService guarded-by android.permission.BIND_JOB_SERVICE
 permission android.permission.ACCESS_NETWORK_STATE

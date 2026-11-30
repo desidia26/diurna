@@ -73,7 +73,7 @@ fun DailyMetricsPage(vm: SetupViewModel, onBack: () -> Unit) {
         item { PageHeader("Daily metrics", onBack) }
         item {
             Hint(
-                "Each one is a row on the Day screen's Check-in card and a chart on Metrics. The 9pm reminder waits until all of them are filled in; text and log ones are optional. " +
+                "Each one is a row on the Day screen's Check-in card and a chart on Metrics. The 9pm reminder waits until all of them are filled in; text, log and tally ones are optional. " +
                     "Once a metric has values its type and steps stay fixed, so old days mean what they meant. Archive one to take it off the Day screen and keep its history."
             )
         }

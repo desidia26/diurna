@@ -188,6 +188,20 @@ class DayViewModel(private val c: AppContainer) : ScreenViewModel(c.actions), Ph
     fun toggleTally(id: Long) {
         openTallies.value = openTallies.value.let { if (id in it) it - id else it + id }
     }
+
+    private val _checkInScroll = MutableStateFlow(0)
+    /** Bumped on each request to show Check-in; Day scrolls to the card when it changes. */
+    val checkInScroll: StateFlow<Int> = _checkInScroll
+    /** The last [checkInScroll] Day has scrolled for, so coming back to the tab doesn't scroll again. */
+    var checkInScrolled = 0
+    val selectedDate: StateFlow<LocalDate> = c.selectedDate.value
+    /** Opened from the reminder or the widget: Check-in unfolded and in view, with [tallyId]'s adds open. */
+    fun showCheckIn(tallyId: Long?) {
+        val (f, t) = CheckInFocus.reveal(folded.value, openTallies.value, tallyId)
+        folded.value = f
+        openTallies.value = t
+        _checkInScroll.value++
+    }
     /** At the current minute, on past days too; the time can be changed in the list. */
     fun addTally(metricId: Long, amount: Double) {
         val d = date

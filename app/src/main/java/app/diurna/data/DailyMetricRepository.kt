@@ -2,6 +2,7 @@ package app.diurna.data
 
 import androidx.room.withTransaction
 import app.diurna.data.LibraryRepository.Result
+import app.diurna.domain.CheckInWidgetRows
 import app.diurna.domain.DailyMetrics
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +47,20 @@ class DailyMetricRepository(private val db: AppDatabase) {
         // A text metric's row holds its text; a stray number must not clear it.
         if (def.kind == DailyMetrics.Kind.TEXT) return
         write(date, metricId, DailyMetrics.cleanValue(def, value)?.let { DailyMetricValueEntity(date.key(), metricId, value = it) })
+    }
+
+    /** The widget's Yes/No tap: tapping the stored answer again clears it. Active yes/no metrics only. */
+    suspend fun toggleAnswer(date: LocalDate, metricId: Long, answer: Boolean) {
+        val wanted = if (answer) 1.0 else 0.0
+        val wrote = db.withTransaction {
+            val m = dao.get(metricId) ?: return@withTransaction false
+            if (m.archived || DailyMetrics.Kind.of(m.kind) != DailyMetrics.Kind.YES_NO) return@withTransaction false
+            val same = dao.values(date.key()).firstOrNull { it.metricId == metricId }?.value == wanted
+            days.insertIgnore(DayEntity(date.key()))
+            if (same) dao.deleteValue(date.key(), metricId) else dao.upsertValue(DailyMetricValueEntity(date.key(), metricId, value = wanted))
+            true
+        }
+        if (wrote) onValueChanged(date)
     }
 
     suspend fun setText(date: LocalDate, metricId: Long, text: String?) {
@@ -101,9 +116,14 @@ class DailyMetricRepository(private val db: AppDatabase) {
                 .groupBy({ it.first }, { it.second })
         }
 
+    /** The widget's rows for [date]: active yes/no and tally metrics with their answers and totals. */
+    fun observeWidgetRows(date: LocalDate): Flow<List<CheckInWidgetRows.Row>> =
+        combine(definitions, observeValues(date), observeTallies(date), CheckInWidgetRows::rows)
+
     /** Adds [amount] to a tally metric on [date]; its id, or null when it isn't a tally or the time or amount don't fit. */
     suspend fun addTally(date: LocalDate, metricId: Long, time: String, amount: Double): Long? {
-        if (dao.get(metricId)?.def()?.kind != DailyMetrics.Kind.TALLY) return null
+        val def = dao.get(metricId)?.def()
+        if (def?.kind != DailyMetrics.Kind.TALLY || def.archived) return null
         val clean = DailyMetrics.cleanTime(time) ?: return null
         val a = DailyMetrics.cleanAmount(amount) ?: return null
         return db.withTransaction {

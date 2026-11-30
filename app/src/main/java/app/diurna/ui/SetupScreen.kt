@@ -91,8 +91,10 @@ private val BackupDay: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
  * ("food/targets"). Back goes up one level.
  */
 @Composable
-fun SetupScreen(vm: SetupViewModel, library: LibraryViewModel, contentPadding: PaddingValues) {
+fun SetupScreen(vm: SetupViewModel, library: LibraryViewModel, contentPadding: PaddingValues, requestedPage: String? = null) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
+    // A link from outside Setup (the check-in widget's empty state) opens its page.
+    LaunchedEffect(requestedPage) { if (requestedPage != null) page = requestedPage }
     val context = LocalContext.current
     LaunchedEffect(page) { context.container.actions.dispatch(setupPageEvent(page)) }
     val parent = page?.substringBeforeLast('/', "")?.ifEmpty { null }

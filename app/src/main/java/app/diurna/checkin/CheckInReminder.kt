@@ -51,9 +51,7 @@ object CheckInReminder {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Evening check-in", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             context, 1,
-            Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_DATE, date.toString())
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            MainActivity.showCheckInIntent(context, date),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         nm.notify(
