@@ -36,6 +36,7 @@ import app.diurna.ai.EstimateWorker
 import app.diurna.ai.NetworkMonitor
 import app.diurna.alarm.AlarmScheduler
 import app.diurna.checkin.CheckInReminder
+import app.diurna.checkin.CheckInWidgetRefresh
 import app.diurna.data.AppDatabase
 import app.diurna.data.Backups
 import app.diurna.data.ChangelogFiles
@@ -283,6 +284,7 @@ class AppContainer(context: Context) {
             actions.dispatch(app.diurna.debug.Action.Event(app.diurna.debug.Screen.BACKGROUND, "food.reestimate", result = app.diurna.debug.Action.Result.OK, details = details))
         }
         lockWallpaper.start(appScope)
+        CheckInWidgetRefresh.start(this)
     }
     init {
         appScope.launch {

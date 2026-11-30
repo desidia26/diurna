@@ -188,6 +188,17 @@ internal fun liveRows(
 /** Only re-renders (the launcher's APPWIDGET_UPDATE); every write comes through the callbacks below. */
 class CheckInWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CheckInWidget()
+
+    // The first widget placed starts the midnight redraw; removing the last one stops it.
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        CheckInWidgetRefresh.scheduleMidnight(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        CheckInWidgetRefresh.cancelMidnight(context)
+    }
 }
 
 /** Yes or No on today's metric; the repository reads the stored answer, so tapping it again clears it. */

@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import app.diurna.container
 import app.diurna.checkin.CheckInReminder
+import app.diurna.checkin.CheckInWidgetRefresh
 import app.diurna.domain.AlarmReschedule
 import app.diurna.steps.StepSampling
 import kotlinx.coroutines.launch
@@ -44,6 +45,7 @@ private fun BroadcastReceiver.rescheduleAsync(context: Context, alsoWallpaper: B
                 c.stepCounter.sample()
                 StepSampling.scheduleBeforeMidnight(context)
                 CheckInReminder.schedule(context)
+                if (CheckInWidgetRefresh.hasWidgets(context)) CheckInWidgetRefresh.scheduleMidnight(context)
                 c.lockWallpaper.refresh()
             }
         } finally {
