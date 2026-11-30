@@ -1,9 +1,11 @@
 package app.diurna
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import app.diurna.checkin.CheckInReminder
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import java.time.LocalDate
 import app.diurna.alarm.AlarmActivity
 import app.diurna.alarm.AlarmService
@@ -44,6 +46,7 @@ import app.diurna.ui.MetricsViewModel
 import app.diurna.ui.containerViewModel
 import app.diurna.ui.RoutineScreen
 import app.diurna.ui.SetupScreen
+import app.diurna.ui.SetupPages
 import app.diurna.ui.WeekScreen
 import app.diurna.ui.theme.DiurnaTheme
 
@@ -56,20 +59,55 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
 }
 
 class MainActivity : ComponentActivity() {
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        openCheckInIfAsked(intent)
+    companion object {
+        const val EXTRA_TALLY = "checkin_tally"
+        const val EXTRA_SETUP_PAGE = "setup_page"
+
+        /** Day at [date]'s Check-in card, with [tallyId]'s adds open. Not ACTION_MAIN, so it doesn't count as a launcher open. */
+        fun showCheckInIntent(context: Context, date: LocalDate, tallyId: Long? = null): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(CheckInReminder.EXTRA_DATE, date.toString())
+                .apply { if (tallyId != null) putExtra(EXTRA_TALLY, tallyId) }
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        /** Setup at [page], one of [SetupPages]. */
+        fun showSetupIntent(context: Context, page: String): Intent {
+            require(page in SetupPages) { "Not a Setup page: $page" }
+            return Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_SETUP_PAGE, page)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
     }
 
-    /** Bumped when the check-in notification asks for the Day tab. */
-    private var showDayRequests by mutableStateOf(0)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openIfAsked(intent)
+    }
 
-    /** The check-in notification opens the day it was about, on the Day tab. */
-    private fun openCheckInIfAsked(intent: Intent?) {
-        val date = intent?.getStringExtra(CheckInReminder.EXTRA_DATE) ?: return
+    /** A request to show Check-in; [n] makes a repeat of the same request a new one. */
+    private data class CheckInRequest(val n: Int, val tallyId: Long?)
+    private data class SetupRequest(val n: Int, val page: String)
+
+    // Held here and applied in setContent, where the ViewModels live.
+    private var checkInRequest by mutableStateOf<CheckInRequest?>(null)
+    private var setupRequest by mutableStateOf<SetupRequest?>(null)
+
+    /**
+     * The check-in notification and widget open the day they were about at its Check-in card, even
+     * after midnight; the widget's empty state opens a Setup page. Extras are checked, since any app can send them.
+     */
+    private fun openIfAsked(intent: Intent?) {
+        intent ?: return
+        intent.getStringExtra(EXTRA_SETUP_PAGE)?.takeIf { it in SetupPages }?.let {
+            setupRequest = SetupRequest((setupRequest?.n ?: 0) + 1, it)
+            return
+        }
+        val date = intent.getStringExtra(CheckInReminder.EXTRA_DATE) ?: return
         val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return
+        val tallyId = if (intent.hasExtra(EXTRA_TALLY)) intent.getLongExtra(EXTRA_TALLY, 0) else null
+        // The date first, so Day scrolls the asked-for day's list.
         container.selectedDate.goTo(day)
-        showDayRequests++
+        checkInRequest = CheckInRequest((checkInRequest?.n ?: 0) + 1, tallyId)
     }
 
     /** If the alarm is ringing (say its notification was swiped away), opening the app leads back to it. Sleep reads here too. */
@@ -89,7 +127,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         val c = container
-        if (savedInstanceState == null) openCheckInIfAsked(intent)
+        if (savedInstanceState == null) openIfAsked(intent)
         // Only an open from the launcher shows what's new, not the check-in notification or a script.
         val launcherOpen = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
         val freshInstall = packageManager.getPackageInfo(packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
@@ -106,7 +144,8 @@ class MainActivity : ComponentActivity() {
                 if (showWhatsNew) WhatsNewDialog(whatsNewVm) { showWhatsNew = false }
                 var tab by rememberSaveable { mutableStateOf(Tab.Day) }
                 LaunchedEffect(tab) { c.actions.dispatch(app.diurna.debug.Action.Event(app.diurna.debug.Screen.valueOf(tab.name.uppercase()), "navigation.tab")) }
-                LaunchedEffect(showDayRequests) { if (showDayRequests > 0) tab = Tab.Day }
+                LaunchedEffect(checkInRequest) { checkInRequest?.let { dayVm.showCheckIn(it.tallyId); tab = Tab.Day } }
+                LaunchedEffect(setupRequest) { if (setupRequest != null) tab = Tab.Setup }
                 // An exercise opened from Day's menu goes back to Day, not to the Metrics list.
                 var backToDay by rememberSaveable { mutableStateOf(false) }
                 val tracked by metricsVm.tracked.collectAsStateWithLifecycle()
@@ -117,7 +156,8 @@ class MainActivity : ComponentActivity() {
                             Tab.entries.forEach { t ->
                                 NavigationBarItem(
                                     selected = tab == t,
-                                    onClick = { tab = t; backToDay = false },
+                                    // A tab picked by hand shows Setup's index, not the page last asked for.
+                                    onClick = { tab = t; backToDay = false; setupRequest = null },
                                     icon = { Icon(painterResource(t.icon), contentDescription = null) },
                                     label = { Text(t.label) },
                                 )
@@ -145,7 +185,8 @@ class MainActivity : ComponentActivity() {
                                 if (backToDay) { backToDay = false; tab = Tab.Day }
                             }
                             Tab.Routine -> RoutineScreen(routineVm, inner)
-                            Tab.Setup -> SetupScreen(setupVm, libraryVm, inner)
+                            // Keyed on the request so asking again for the page shown before still opens it.
+                            Tab.Setup -> key(setupRequest?.n) { SetupScreen(setupVm, libraryVm, inner, setupRequest?.page) }
                         }
                     }
                     }

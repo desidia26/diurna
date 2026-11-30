@@ -63,6 +63,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -150,6 +155,24 @@ fun DayScreen(
         start = 16.dp, end = 16.dp, top = contentPadding.calculateTopPadding() + 16.dp,
         bottom = contentPadding.calculateBottomPadding() + 16.dp,
     )
+    // Check-in's place in the list below; the reminder and the widget scroll there.
+    val checkInIndex = (if (armed == ArmedState.NeedsPorchCode) 1 else 0) + 1 + (if (s.date != s.today) 1 else 0) + 3
+    val listState = rememberLazyListState()
+    val checkInScroll by vm.checkInScroll.collectAsStateWithLifecycle()
+    val selected by vm.selectedDate.collectAsStateWithLifecycle()
+    // Waits for the asked-for day to load, so a request that also changed the date scrolls that day's list.
+    LaunchedEffect(checkInScroll, s.date, selected) {
+        if (checkInScroll == vm.checkInScrolled || s.date != selected) return@LaunchedEffect
+        vm.checkInScrolled = checkInScroll
+        sleepOpen = false
+        if (s.date > s.today) return@LaunchedEffect
+        // The card is empty until its metrics load, and scrolling then stops short; none at all, nothing to show.
+        withTimeoutOrNull(2_000) { vm.checkIn.first { it != null } }?.takeIf { it.metrics.isNotEmpty() } ?: return@LaunchedEffect
+        // With Sleep open the list isn't composed yet; wait for it to hold the card, and a frame for the card to fill.
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > checkInIndex }
+        withFrameNanos { }
+        listState.animateScrollToItem(checkInIndex)
+    }
     val openSleep = sleep?.takeIf { sleepOpen && !it.day.empty }
     BackHandler(enabled = openSleep != null) { sleepOpen = false }
     if (openSleep != null) {
@@ -158,6 +181,7 @@ fun DayScreen(
     }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         contentPadding = listPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -175,7 +199,7 @@ fun DayScreen(
         item { MorningCard(s, vm, sleep) { sleepOpen = true } }
         item { WorkoutCard(s, vm, tracked, onViewMetrics) }
         item { FoodCard(s, vm) }
-        if (s.date <= s.today) item { CheckInCard(s, vm) { editing = it } }
+        if (s.date <= s.today) item(key = CheckInFocus.KEY) { CheckInCard(s, vm) { editing = it } }
     }
     SnackbarHost(
         snackbar,
@@ -685,7 +709,7 @@ private fun CheckInCard(s: DayUi, vm: DayViewModel, onEdit: (EntryEdit) -> Unit)
     SectionCard(
         "Check-in",
         chip = { if (ci.done) Chip("Done", Tone.Good) },
-        fold = rememberFold(vm, "checkin", ci.summary),
+        fold = rememberFold(vm, CheckInFocus.KEY, ci.summary),
     ) {
         ci.metrics.forEach { m ->
             val v = ci.values[m.id]
