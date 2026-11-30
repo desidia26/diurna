@@ -45,7 +45,10 @@ data class DailyMetricCard(
     val logged: Int,
     val days: Int,
     val smoothed: Boolean,
-    /** Log metrics only: entries in the range. Their [series] is entries per day, or per week past 4 weeks. */
+    /**
+     * Log metrics only: entries in the range. Their [series] is entries per day, or per week past 4 weeks.
+     * Tally metrics: adds in the range; [series] is each day's total, or the average a day per week past 4 weeks.
+     */
     val entries: Int = 0,
     /** Yes/no only: one per day, true on yes days, drawn as ticks under the line. */
     val yesDays: List<Boolean> = emptyList(),
@@ -321,6 +324,21 @@ class MetricsViewModel(private val c: AppContainer) : ScreenViewModel(c.actions)
                     days = dates.size,
                     smoothed = smoothed,
                     entries = entryDates.size,
+                )
+            }
+            if (def.kind == DailyMetrics.Kind.TALLY) {
+                val adds = s.checkInEntries.filter { it.metricId == def.id && it.amount != null }
+                    .map { LocalDate.parse(it.date) to it.amount!! }.filter { it.first in s.from..s.to }
+                if (def.archived && adds.isEmpty()) return@mapNotNull null
+                return@mapNotNull DailyMetricCard(
+                    def = def,
+                    series = if (smoothed) DailyMetrics.weeklyDailyAverages(adds, s.from, s.to) else DailyMetrics.dailyTotals(adds, s.from, s.to),
+                    // Days with no adds are 0, so the average is over every day in the range.
+                    average = adds.sumOf { it.second } / dates.size.coerceAtLeast(1),
+                    logged = adds.map { it.first }.distinct().size,
+                    days = dates.size,
+                    smoothed = smoothed,
+                    entries = adds.size,
                 )
             }
             val values = s.checkInValues.filter { it.metricId == def.id && it.value != null }

@@ -11,7 +11,9 @@ object DailyMetrics {
     enum class Kind(val key: String, val label: String) {
         SCALE("scale", "Scale"), NUMBER("number", "Number"), YES_NO("yesno", "Yes / no"), TEXT("text", "Text"),
         /** Any number of timed entries a day (headaches, symptoms): logged as they happen, not rated. */
-        LOG("log", "Log");
+        LOG("log", "Log"),
+        /** Timed adds with an amount, summed per day (water, coffees). A day with none is 0. */
+        TALLY("tally", "Tally");
 
         companion object {
             // An unknown kind is shown as text: never charted, never holding up the reminder.
@@ -26,14 +28,22 @@ object DailyMetrics {
         val scaleMax: Int = DEFAULT_STEPS,
         /** Scale only: empty, or one per step (blank where a step has no word). */
         val words: List<String> = emptyList(),
+        /** Number and tally. */
         val unit: String? = null,
         val archived: Boolean = false,
+        /** Tally only: the one-tap amount; null means 1. */
+        val quickAdd: Double? = null,
+        /** Tally only: a daily target, drawn as a bar on Day and a line on Metrics. */
+        val goal: Double? = null,
     )
 
     data class Value(val value: Double? = null, val text: String? = null)
 
     /** One entry of a log metric: when it happened that day, and an optional note. */
     data class LogEntry(val id: Long, val time: String, val note: String? = null)
+
+    /** One add to a tally metric: when, and how much. */
+    data class TallyEntry(val id: Long, val time: String, val amount: Double)
 
     const val NAME_MAX = 40
     const val WORD_MAX = 16
@@ -73,7 +83,9 @@ object DailyMetrics {
             def.kind == Kind.SCALE && def.scaleMax !in SCALE_STEPS -> "A scale has ${SCALE_STEPS.first} to ${SCALE_STEPS.last} steps."
             def.kind == Kind.SCALE && def.words.isNotEmpty() && def.words.size != def.scaleMax -> "Give each step a word, or leave them all blank."
             def.kind == Kind.SCALE && def.words.any { cleanLine(it).length > WORD_MAX } -> "Keep each word to $WORD_MAX characters."
-            def.kind == Kind.NUMBER && (def.unit?.let(::cleanLine)?.length ?: 0) > UNIT_MAX -> "Keep the unit to $UNIT_MAX characters."
+            (def.kind == Kind.NUMBER || def.kind == Kind.TALLY) && (def.unit?.let(::cleanLine)?.length ?: 0) > UNIT_MAX -> "Keep the unit to $UNIT_MAX characters."
+            def.kind == Kind.TALLY && def.quickAdd != null && cleanAmount(def.quickAdd) == null -> "Quick add must be a number above 0."
+            def.kind == Kind.TALLY && def.goal != null && cleanAmount(def.goal) == null -> "The goal must be a number above 0."
             else -> null
         }
     }
@@ -85,9 +97,39 @@ object DailyMetrics {
             Kind.SCALE -> v.roundToInt().takeIf { it in 1..def.scaleMax }?.toDouble()
             Kind.NUMBER -> v.takeIf { abs(it) <= NUMBER_LIMIT }
             Kind.YES_NO -> v.takeIf { it == 0.0 || it == 1.0 }
-            Kind.TEXT, Kind.LOG -> null
+            Kind.TEXT, Kind.LOG, Kind.TALLY -> null
         }
     }
+
+    /** A tally add, quick add or goal: above 0 and under [NUMBER_LIMIT]; null otherwise. */
+    fun cleanAmount(v: Double?): Double? = v?.takeIf { it.isFinite() && it > 0 && it <= NUMBER_LIMIT }
+
+    fun quickAmount(def: Def): Double = def.quickAdd ?: 1.0
+
+    fun total(entries: List<TallyEntry>): Double = entries.sumOf { it.amount }
+
+    /** "1500 ml", or "60" with no unit. */
+    fun amount(def: Def, v: Double): String = listOfNotNull(number(v), def.unit?.ifBlank { null }).joinToString(" ")
+
+    /** A tally row's second line: "4 adds · last 16:05", or "none yet" ("none" on a past day). */
+    fun tallyLine(entries: List<TallyEntry>, today: Boolean): String {
+        val last = entries.maxOfOrNull { it.time } ?: return if (today) "none yet" else "none"
+        return "${entries.size} ${if (entries.size == 1) "add" else "adds"} · last $last"
+    }
+
+    /** Each day's total across [from]..[to], 0 on days with no adds; dates outside don't count. */
+    fun dailyTotals(adds: List<Pair<LocalDate, Double>>, from: LocalDate, to: LocalDate): List<Double> {
+        val byDay = adds.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
+        return days(from, to).map { byDay[it] ?: 0.0 }
+    }
+
+    /**
+     * Per Monday-to-Sunday week touching [from]..[to], the average a day: its total over the days of
+     * that week inside the range, so a part week at either end isn't diluted by days it doesn't show.
+     */
+    fun weeklyDailyAverages(adds: List<Pair<LocalDate, Double>>, from: LocalDate, to: LocalDate): List<Double> =
+        days(from, to).zip(dailyTotals(adds, from, to)).groupBy({ Metrics.weekOf(it.first) }, { it.second })
+            .toSortedMap().values.map { it.sum() / it.size }
 
     fun cleanText(s: String?): String? = s?.trim()?.take(TEXT_MAX)?.ifEmpty { null }
 
@@ -140,19 +182,24 @@ object DailyMetrics {
 
     /** Active metrics still waiting for a value. Text is optional, so it never holds the check-in open. */
     fun missing(defs: List<Def>, values: Map<Long, Value>): List<Def> =
-        defs.filter { !it.archived && it.kind != Kind.TEXT && it.kind != Kind.LOG && !filled(it, values[it.id]) }
+        defs.filter { !it.archived && it.kind != Kind.TEXT && it.kind != Kind.LOG && it.kind != Kind.TALLY && !filled(it, values[it.id]) }
 
     fun complete(defs: List<Def>, values: Map<Long, Value>): Boolean = missing(defs, values).isEmpty()
 
     /** The folded card: "Mood 4 good · Energy not rated · Headache 2", or "Not rated yet". */
-    fun summary(defs: List<Def>, values: Map<Long, Value>, logCounts: Map<Long, Int> = emptyMap()): String {
+    fun summary(
+        defs: List<Def>, values: Map<Long, Value>, logCounts: Map<Long, Int> = emptyMap(), tallyTotals: Map<Long, Double> = emptyMap(),
+    ): String {
         val active = defs.filter { !it.archived }
         fun count(d: Def) = if (d.kind == Kind.LOG) logCounts[d.id] ?: 0 else 0
-        if (active.none { filled(it, values[it.id]) || count(it) > 0 }) return "Not rated yet"
+        fun tally(d: Def) = if (d.kind == Kind.TALLY) tallyTotals[d.id] ?: 0.0 else 0.0
+        if (active.none { filled(it, values[it.id]) || count(it) > 0 || tally(it) > 0 }) return "Not rated yet"
         return active.mapNotNull { d ->
             val v = values[d.id]
             when {
                 d.kind == Kind.LOG -> "${d.name} ${count(d)}".takeIf { count(d) > 0 }
+                // Nothing added is a real 0, not a gap.
+                d.kind == Kind.TALLY -> "${d.name} ${amount(d, tally(d))}"
                 d.kind == Kind.TEXT -> "${d.name} written".takeIf { filled(d, v) }
                 filled(d, v) -> "${d.name} ${display(d, v)}"
                 else -> "${d.name} not rated"

@@ -830,4 +830,30 @@ class MigrationTest {
         assertTrue(duplicate.isFailure)
         db.close()
     }
+
+    @Test fun v24ToV25AddsTallyColumnsAndKeepsLogEntries() {
+        helper.createDatabase(dbName + "-25", 24).use { db ->
+            db.execSQL("INSERT INTO day (date, finalized) VALUES ('2026-11-20', 1)")
+            db.execSQL("INSERT INTO daily_metric (id, name, kind, position, archived) VALUES (2, 'Headache', 'log', 0, 0)")
+            db.execSQL("INSERT INTO metric_log_entry (metric_id, date, time, note) VALUES (2, '2026-11-20', '09:12', 'behind the eyes')")
+        }
+        val db = helper.runMigrationsAndValidate(dbName + "-25", 25, true)
+        db.query("SELECT time, note, amount FROM metric_log_entry WHERE metric_id = 2").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("09:12", it.getString(0))
+            assertEquals("behind the eyes", it.getString(1))
+            assertTrue("log entries have no amount", it.isNull(2))
+        }
+        db.query("SELECT quick_add, goal FROM daily_metric WHERE id = 2").use {
+            assertTrue(it.moveToFirst())
+            assertTrue(it.isNull(0) && it.isNull(1))
+        }
+        db.execSQL("INSERT INTO daily_metric (id, name, kind, unit, quick_add, goal, position, archived) VALUES (3, 'Water', 'tally', 'ml', 250, 2000, 1, 0)")
+        db.execSQL("INSERT INTO metric_log_entry (metric_id, date, time, amount) VALUES (3, '2026-11-20', '08:10', 250)")
+        db.query("SELECT SUM(amount) FROM metric_log_entry WHERE metric_id = 3").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(250.0, it.getDouble(0), 0.0)
+        }
+        db.close()
+    }
 }

@@ -727,6 +727,12 @@ interface DailyMetricDao {
     @Query("UPDATE metric_log_entry SET time = :time, note = :note WHERE id = :id")
     suspend fun updateEntry(id: Long, time: String, note: String?)
 
+    @Query("UPDATE metric_log_entry SET time = :time WHERE id = :id")
+    suspend fun updateEntryTime(id: Long, time: String)
+
+    @Query("UPDATE metric_log_entry SET amount = :amount WHERE id = :id")
+    suspend fun updateEntryAmount(id: Long, amount: Double)
+
     @Query("DELETE FROM metric_log_entry WHERE id = :id")
     suspend fun deleteEntry(id: Long)
 
