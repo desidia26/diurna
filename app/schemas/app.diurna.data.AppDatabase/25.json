@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 25,
-    "identityHash": "62829dc1afd6b49cee4e029074ae10bb",
+    "identityHash": "697303ef53b85f5fee8033239f74e66c",
     "entities": [
       {
         "tableName": "exercise",
@@ -1751,7 +1751,7 @@
       },
       {
         "tableName": "daily_metric",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `scale_max` INTEGER, `words` TEXT, `unit` TEXT, `key` TEXT, `position` INTEGER NOT NULL, `archived` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `scale_max` INTEGER, `words` TEXT, `unit` TEXT, `key` TEXT, `position` INTEGER NOT NULL, `archived` INTEGER NOT NULL DEFAULT 0, `quick_add` REAL, `goal` REAL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1803,6 +1803,16 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
+          },
+          {
+            "fieldPath": "quickAdd",
+            "columnName": "quick_add",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "goal",
+            "columnName": "goal",
+            "affinity": "REAL"
           }
         ],
         "primaryKey": {
@@ -1983,7 +1993,7 @@
       },
       {
         "tableName": "metric_log_entry",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `metric_id` INTEGER NOT NULL, `date` TEXT NOT NULL, `time` TEXT NOT NULL, `note` TEXT, FOREIGN KEY(`metric_id`) REFERENCES `daily_metric`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `metric_id` INTEGER NOT NULL, `date` TEXT NOT NULL, `time` TEXT NOT NULL, `note` TEXT, `amount` REAL, FOREIGN KEY(`metric_id`) REFERENCES `daily_metric`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -2013,6 +2023,11 @@
             "fieldPath": "note",
             "columnName": "note",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "amount",
+            "columnName": "amount",
+            "affinity": "REAL"
           }
         ],
         "primaryKey": {
@@ -2233,71 +2248,11 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_sleep_period_date` ON `${TABLE_NAME}` (`date`)"
           }
         ]
-      },
-      {
-        "tableName": "exercise_reset",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `exercise_id` INTEGER NOT NULL, `date` TEXT NOT NULL, `note` TEXT, FOREIGN KEY(`exercise_id`) REFERENCES `exercise`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "exerciseId",
-            "columnName": "exercise_id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "date",
-            "columnName": "date",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "note",
-            "columnName": "note",
-            "affinity": "TEXT"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_exercise_reset_exercise_id_date",
-            "unique": true,
-            "columnNames": [
-              "exercise_id",
-              "date"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_exercise_reset_exercise_id_date` ON `${TABLE_NAME}` (`exercise_id`, `date`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "exercise",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "exercise_id"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '62829dc1afd6b49cee4e029074ae10bb')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '697303ef53b85f5fee8033239f74e66c')"
     ]
   }
 }

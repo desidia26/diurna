@@ -165,9 +165,12 @@ class DayViewModel(private val c: AppContainer) : ScreenViewModel(c.actions), Ph
         val values: Map<Long, DailyMetrics.Value>,
         /** Log metrics' entries for the day, earliest first. */
         val entries: Map<Long, List<DailyMetrics.LogEntry>> = emptyMap(),
+        /** Tally metrics' adds for the day, earliest first. */
+        val tallies: Map<Long, List<DailyMetrics.TallyEntry>> = emptyMap(),
     ) {
         val done: Boolean get() = DailyMetrics.complete(metrics, values)
-        val summary: String get() = DailyMetrics.summary(metrics, values, entries.mapValues { it.value.size })
+        val summary: String get() =
+            DailyMetrics.summary(metrics, values, entries.mapValues { it.value.size }, tallies.mapValues { DailyMetrics.total(it.value) })
     }
 
     val checkIn: StateFlow<CheckInUi?> = c.selectedDate.value.flatMapLatest { d ->
@@ -175,9 +178,24 @@ class DayViewModel(private val c: AppContainer) : ScreenViewModel(c.actions), Ph
             c.dailyMetrics.definitions.map { all -> all.filter { !it.archived } },
             c.dailyMetrics.observeValues(d),
             c.dailyMetrics.observeEntries(d),
+            c.dailyMetrics.observeTallies(d),
             ::CheckInUi,
         )
     }.state(null)
+
+    /** Tally metrics whose adds are showing; folded by default, kept while the app is open like the cards' folds. */
+    val openTallies = MutableStateFlow(emptySet<Long>())
+    fun toggleTally(id: Long) {
+        openTallies.value = openTallies.value.let { if (id in it) it - id else it + id }
+    }
+    /** At the current minute, on past days too; the time can be changed in the list. */
+    fun addTally(metricId: Long, amount: Double) {
+        val d = date
+        val time = LocalTime.now().format(HourMinute)
+        io("day.add_tally") { c.dailyMetrics.addTally(d, metricId, time, amount) }
+    }
+    fun setTallyAmount(id: Long, amount: Double) = io("day.set_tally_amount") { checkInWrites.withLock { c.dailyMetrics.setTallyAmount(id, amount) } }
+    fun setTallyTime(id: Long, time: String) = io("day.set_tally_time") { c.dailyMetrics.setTallyTime(id, time) }
 
     /** A one-tap log just landed: the Day screen offers a note or an undo. */
     data class Logged(val metric: DailyMetrics.Def, val entryId: Long, val time: String)

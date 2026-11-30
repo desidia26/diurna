@@ -10,7 +10,7 @@ import java.time.LocalDate
 
 fun DailyMetricEntity.def() = DailyMetrics.Def(
     id = id, name = name, kind = DailyMetrics.Kind.of(kind), scaleMax = scaleMax ?: DailyMetrics.DEFAULT_STEPS,
-    words = DailyMetrics.parseWords(words), unit = unit, archived = archived,
+    words = DailyMetrics.parseWords(words), unit = unit, archived = archived, quickAdd = quickAdd, goal = goal,
 )
 
 fun DailyMetricValueEntity.value() = DailyMetrics.Value(value, text)
@@ -90,9 +90,46 @@ class DailyMetricRepository(private val db: AppDatabase) {
     /** [date]'s entries by log metric, earliest first. */
     fun observeEntries(date: LocalDate): Flow<Map<Long, List<DailyMetrics.LogEntry>>> =
         dao.observeEntries(date.key()).map { rows ->
-            rows.groupBy({ it.metricId }, { DailyMetrics.LogEntry(it.id, it.time, it.note) })
+            rows.filter { it.amount == null }.groupBy({ it.metricId }, { DailyMetrics.LogEntry(it.id, it.time, it.note) })
                 .mapValues { DailyMetrics.ordered(it.value) }
         }
+
+    /** [date]'s adds by tally metric, earliest first (the query orders by time, then id). */
+    fun observeTallies(date: LocalDate): Flow<Map<Long, List<DailyMetrics.TallyEntry>>> =
+        dao.observeEntries(date.key()).map { rows ->
+            rows.mapNotNull { r -> r.amount?.let { r.metricId to DailyMetrics.TallyEntry(r.id, r.time, it) } }
+                .groupBy({ it.first }, { it.second })
+        }
+
+    /** Adds [amount] to a tally metric on [date]; its id, or null when it isn't a tally or the time or amount don't fit. */
+    suspend fun addTally(date: LocalDate, metricId: Long, time: String, amount: Double): Long? {
+        if (dao.get(metricId)?.def()?.kind != DailyMetrics.Kind.TALLY) return null
+        val clean = DailyMetrics.cleanTime(time) ?: return null
+        val a = DailyMetrics.cleanAmount(amount) ?: return null
+        return db.withTransaction {
+            days.insertIgnore(DayEntity(date.key()))
+            dao.insertEntry(MetricLogEntryEntity(metricId = metricId, date = date.key(), time = clean, amount = a))
+        }
+    }
+
+    /** False when the add is gone or [amount] doesn't fit; removing is [deleteEntry]'s job, so 0 doesn't write. */
+    suspend fun setTallyAmount(id: Long, amount: Double): Boolean {
+        val a = DailyMetrics.cleanAmount(amount) ?: return false
+        return db.withTransaction {
+            if (dao.entry(id)?.amount == null) return@withTransaction false
+            dao.updateEntryAmount(id, a)
+            true
+        }
+    }
+
+    suspend fun setTallyTime(id: Long, time: String): Boolean {
+        val clean = DailyMetrics.cleanTime(time) ?: return false
+        return db.withTransaction {
+            if (dao.entry(id)?.amount == null) return@withTransaction false
+            dao.updateEntryTime(id, clean)
+            true
+        }
+    }
 
     fun observeEntryRange(from: LocalDate, to: LocalDate): Flow<List<MetricLogEntryEntity>> =
         dao.observeEntriesRange(from.key(), to.key())
@@ -127,13 +164,16 @@ class DailyMetricRepository(private val db: AppDatabase) {
 
     private fun entity(def: DailyMetrics.Def, position: Int): DailyMetricEntity {
         val scale = def.kind == DailyMetrics.Kind.SCALE
+        val tally = def.kind == DailyMetrics.Kind.TALLY
         return DailyMetricEntity(
             name = DailyMetrics.cleanLine(def.name),
             kind = def.kind.key,
             scaleMax = def.scaleMax.takeIf { scale },
             words = DailyMetrics.joinWords(def.words).takeIf { scale },
-            unit = def.unit?.let(DailyMetrics::cleanLine)?.ifEmpty { null }.takeIf { def.kind == DailyMetrics.Kind.NUMBER },
+            unit = def.unit?.let(DailyMetrics::cleanLine)?.ifEmpty { null }.takeIf { def.kind == DailyMetrics.Kind.NUMBER || tally },
             position = position,
+            quickAdd = DailyMetrics.cleanAmount(def.quickAdd).takeIf { tally },
+            goal = DailyMetrics.cleanAmount(def.goal).takeIf { tally },
         )
     }
 

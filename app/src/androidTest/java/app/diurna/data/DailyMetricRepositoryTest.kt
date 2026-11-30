@@ -205,4 +205,41 @@ class DailyMetricRepositoryTest {
         assertTrue(entries().isEmpty())
         assertEquals(0, t.db.dailyMetricDao().entryCount(h))
     }
+
+    @Test fun tallyAddsEditAndRemove() = runTest {
+        assertEquals(Result.Ok, repo.add(Def(0, "Water", Kind.TALLY, unit = "ml", quickAdd = 250.0, goal = 2000.0)))
+        val w = named("Water")
+        assertEquals(250.0, w.quickAdd!!, 0.0)
+        assertEquals(2000.0, w.goal!!, 0.0)
+        assertEquals("ml", w.unit)
+        suspend fun adds() = repo.observeTallies(mon).first()[w.id].orEmpty()
+
+        val a = repo.addTally(mon, w.id, "16:05", 250.0)!!
+        repo.addTally(mon, w.id, "08:10", 500.0)!!
+        assertNull("above 0 only", repo.addTally(mon, w.id, "09:00", 0.0))
+        assertNull("HH:mm only", repo.addTally(mon, w.id, "9am", 100.0))
+        assertNull("mood isn't a tally", repo.addTally(mon, named("Mood").id, "09:00", 1.0))
+        assertEquals(listOf("08:10", "16:05"), adds().map { it.time })
+        assertEquals(750.0, DailyMetrics.total(adds()), 0.0)
+        assertTrue("tally adds aren't log entries", repo.observeEntries(mon).first()[w.id].isNullOrEmpty())
+        assertTrue("never holds up the check-in", repo.missing(mon).none { it.id == w.id })
+
+        assertFalse(repo.setTallyAmount(a, 0.0))
+        assertFalse(repo.setTallyAmount(a, Double.NaN))
+        assertTrue(repo.setTallyAmount(a, 300.0))
+        assertFalse(repo.setTallyTime(a, "7:5"))
+        assertTrue(repo.setTallyTime(a, "07:05"))
+        assertEquals(listOf("07:05" to 300.0, "08:10" to 500.0), adds().map { it.time to it.amount })
+
+        // Logged: settings stay editable, the kind doesn't.
+        assertEquals(Result.Ok, repo.update(w.copy(quickAdd = 330.0, goal = null, unit = "cl")))
+        assertEquals(330.0, named("Water").quickAdd!!, 0.0)
+        assertNull(named("Water").goal)
+        assertTrue(repo.update(w.copy(kind = Kind.NUMBER)) is Result.Problem)
+
+        repo.deleteEntry(a)
+        assertEquals(1, adds().size)
+        repo.delete(w.id, mon)
+        assertTrue(adds().isEmpty())
+    }
 }
