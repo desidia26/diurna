@@ -21,7 +21,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDatePickerState
+import app.diurna.data.LibraryRepository
+import java.time.Instant
+import java.time.ZoneOffset
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -815,21 +825,25 @@ private fun ExerciseScreen(d: ExerciseDetail, range: Metrics.Range, padding: Pad
                 if (d.values.any { it != null }) {
                     val c = MaterialTheme.colorScheme
                     LineChart(
-                        listOf(LineSeries(d.values, c.primary, dots = c.primary)),
-                        description = "${d.name} ${d.metric.label} per session",
+                        runSeries(d.values, d.resetMarks, c.primary, c.onSurfaceVariant.copy(alpha = 0.45f)),
+                        description = "${d.name} ${d.metric.label} per session" +
+                            if (d.resetMarks.isNotEmpty()) ", faded before the form reset" else "",
                         height = 170.dp,
                         label = if (d.metric == LiftMetric.E1RM) { v -> "${v.roundToInt()}" } else ::volume,
+                        marks = d.resetMarks,
                     )
                     ChartDates(d.first?.short() ?: "", d.last?.short() ?: "")
                 } else {
                     Hint("No sessions in this range.")
                 }
+                if (d.resetMarks.isNotEmpty()) Hint("Faded: before the form reset.")
                 if (d.metric == LiftMetric.E1RM) Hint("Estimated from the best set of up to ${Metrics.E1RM_MAX_REPS} reps: weight × (1 + reps/30), on a flatter curve past ${Metrics.EPLEY_MAX_REPS}.")
             }
         }
         item {
-            SectionCard("Records") {
+            SectionCard("Records", chip = d.recordsSince?.let { { Hint("since ${it.short()}") } }) {
                 Column {
+                    if (d.bestE1rm == null && d.heaviest == null && d.bestVolume == null) Hint("No sessions since the form reset yet.")
                     d.bestE1rm?.let { RecordRow("Best e1RM", "${it.first.roundToInt()}", it.second) }
                     d.heaviest?.let { RecordRow("Heaviest set", it.first, it.second) }
                     d.bestVolume?.let { RecordRow("Best session volume", "%,d lb".format(it.first.roundToInt()), it.second) }
@@ -846,6 +860,7 @@ private fun ExerciseScreen(d: ExerciseDetail, range: Metrics.Range, padding: Pad
                             Column(Modifier.weight(1f)) {
                                 Text(s.sets, style = MaterialTheme.typography.bodyMedium)
                                 if (s.deload) Hint("Deload week")
+                                if (s.afterReset) Hint("Form reset: records start over")
                             }
                             val v = if (d.metric == LiftMetric.E1RM) s.e1rm?.roundToInt()?.toString() ?: "—" else volume(s.volume)
                             Text(
@@ -858,6 +873,88 @@ private fun ExerciseScreen(d: ExerciseDetail, range: Metrics.Range, padding: Pad
                 Hint("★ a PR: best e1RM or heaviest weight so far.")
             }
         }
+        item { FormResetCard(d, vm) }
+    }
+}
+
+/**
+ * One series per run between [marks]: the latest in [color] with dots, earlier ones in [faded]. Separate
+ * series so the line breaks at each reset instead of joining two runs that aren't comparable.
+ */
+private fun runSeries(values: List<Double?>, marks: List<Int>, color: Color, faded: Color): List<LineSeries> {
+    val bounds = listOf(0) + marks + values.size
+    return bounds.zipWithNext().mapIndexed { run, (from, to) ->
+        val own = values.mapIndexed { i, v -> v.takeIf { i in from until to } }
+        if (run == marks.size) LineSeries(own, color, dots = color) else LineSeries(own, faded, width = 2.dp, dots = faded)
+    }
+}
+
+@Composable
+private fun FormResetCard(d: ExerciseDetail, vm: MetricsViewModel) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    SectionCard("Form reset") {
+        Hint("Changed how you do it and had to drop the weight? Records and the e1RM trend start over from that day. Volume and set hints don't change.")
+        d.resets.forEach { r ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Hint(r.date.short(), Modifier.width(52.dp))
+                Text(r.note ?: "Form reset", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                IconButton({ vm.removeReset(r.id) }) {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Remove form reset of ${r.date.short()}")
+                }
+            }
+        }
+        TextButton({ adding = true }) { Text("Reset form…") }
+    }
+    if (adding) ResetDialog(onDismiss = { adding = false }) { date, note ->
+        vm.markReset(d.exerciseId, date, note)
+        adding = false
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ResetDialog(onDismiss: () -> Unit, onSave: (LocalDate, String) -> Unit) {
+    var date by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var note by rememberSaveable { mutableStateOf("") }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val day = LocalDate.parse(date)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reset form") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("From ${if (day == LocalDate.now()) "today" else day.short()}", Modifier.weight(1f))
+                    TextButton({ picking = true }) { Text("Change") }
+                }
+                OutlinedTextField(
+                    note, { note = it.take(LibraryRepository.RESET_NOTE_MAX) },
+                    label = { Text("What changed (optional)") }, singleLine = true,
+                )
+                Hint("Sessions from this day on start a new run of records.")
+            }
+        },
+        confirmButton = { TextButton({ onSave(day, note) }) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+    if (picking) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) =
+                    !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isAfter(LocalDate.now())
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton({
+                    state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
+                    picking = false
+                }) { Text("Set") }
+            },
+            dismissButton = { TextButton({ picking = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
     }
 }
 

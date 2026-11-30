@@ -100,25 +100,41 @@ object Metrics {
     /**
      * Sessions that beat every earlier session of the same exercise on best e1RM or top weight.
      * Judged against all history, so pass every session, not just a range. A first session sets the
-     * baseline and isn't a PR; a tie isn't one either.
+     * baseline and isn't a PR; a tie isn't one either. A form reset in [resets] (dates per exercise)
+     * starts the run over from its day: the next session is a new baseline. PRs before it stay.
      */
-    fun prs(sessions: List<Session>): List<Pr> {
-        val bestE1rm = mutableMapOf<Long, Double>()
-        val bestWeight = mutableMapOf<Long, Double>()
-        val seen = mutableSetOf<Long>()
+    fun prs(sessions: List<Session>, resets: Map<Long, List<LocalDate>> = emptyMap()): List<Pr> {
+        // Keyed by exercise and the reset its session falls after, so each run keeps its own bests.
+        val bestE1rm = mutableMapOf<Pair<Long, LocalDate?>, Double>()
+        val bestWeight = mutableMapOf<Pair<Long, LocalDate?>, Double>()
+        val seen = mutableSetOf<Pair<Long, LocalDate?>>()
         val out = mutableListOf<Pr>()
         for (s in sessions.sortedBy { it.date }) {
-            val first = seen.add(s.exerciseId)
-            val prevE = bestE1rm[s.exerciseId]
-            val prevW = bestWeight[s.exerciseId]
+            val run = s.exerciseId to resets[s.exerciseId].orEmpty().filter { it <= s.date }.maxOrNull()
+            val first = seen.add(run)
+            val prevE = bestE1rm[run]
+            val prevW = bestWeight[run]
             val e = !first && s.bestE1rm != null && (prevE == null || s.bestE1rm > prevE)
             val w = !first && s.topWeight != null && (prevW == null || s.topWeight > prevW)
             if (e || w) out += Pr(s, e, w)
-            s.bestE1rm?.let { if (prevE == null || it > prevE) bestE1rm[s.exerciseId] = it }
-            s.topWeight?.let { if (prevW == null || it > prevW) bestWeight[s.exerciseId] = it }
+            s.bestE1rm?.let { if (prevE == null || it > prevE) bestE1rm[run] = it }
+            s.topWeight?.let { if (prevW == null || it > prevW) bestWeight[run] = it }
         }
         return out
     }
+
+    /** One exercise's sessions from its latest form reset on; all of them when it was never reset. */
+    fun sinceReset(sessions: List<Session>, resets: List<LocalDate>): List<Session> {
+        val last = resets.maxOrNull() ?: return sessions
+        return sessions.filter { it.date >= last }
+    }
+
+    /**
+     * Indexes into one exercise's session [dates] (oldest first) where a run after a form reset
+     * begins, for marking a chart. Only resets with a session on each side mark anything.
+     */
+    fun resetMarks(dates: List<LocalDate>, resets: List<LocalDate>): List<Int> =
+        resets.mapNotNull { r -> dates.indexOfFirst { it >= r }.takeIf { it > 0 } }.distinct().sorted()
 
     fun weekOf(date: LocalDate): LocalDate = date.with(DayOfWeek.MONDAY)
 

@@ -96,6 +96,42 @@ class MetricsTest {
         assertEquals(false to true, prs[1].e1rm to prs[1].weight)
     }
 
+    @Test fun prsStartOverAtAFormReset() {
+        val s = Metrics.sessions(
+            session(d(1), 1, 200.0 to 5) +
+                session(d(8), 1, 205.0 to 5) + // PR before the reset
+                session(d(15), 1, 150.0 to 5) + // first session after the reset: baseline
+                session(d(22), 1, 155.0 to 5), // below the old best, but a PR since the reset
+        )
+        val prs = Metrics.prs(s, mapOf(1L to listOf(d(15))))
+        assertEquals("the earlier PR stays; history isn't rewritten", listOf(d(8), d(22)), prs.map { it.session.date })
+        assertEquals(true to true, prs[1].e1rm to prs[1].weight)
+    }
+
+    @Test fun aResetOnlyTouchesItsOwnExercise() {
+        val s = Metrics.sessions(
+            session(d(1), 1, 200.0 to 5) + session(d(1), 2, 100.0 to 5) +
+                session(d(8), 1, 150.0 to 5) + session(d(8), 2, 90.0 to 5) +
+                session(d(15), 1, 160.0 to 5) + session(d(15), 2, 95.0 to 5),
+        )
+        val prs = Metrics.prs(s, mapOf(1L to listOf(d(8))))
+        assertEquals(listOf(1L to d(15)), prs.map { it.session.exerciseId to it.session.date })
+    }
+
+    @Test fun sinceResetKeepsTheLatestRun() {
+        val s = Metrics.sessions(session(d(1), 1, 200.0 to 5) + session(d(8), 1, 150.0 to 5) + session(d(15), 1, 120.0 to 5))
+        assertEquals(listOf(d(15)), Metrics.sinceReset(s, listOf(d(8), d(10))).map { it.date })
+        assertEquals("no resets: everything", 3, Metrics.sinceReset(s, emptyList()).size)
+    }
+
+    @Test fun resetMarksFallOnTheFirstSessionOfEachRun() {
+        val dates = listOf(d(1), d(8), d(15), d(22))
+        assertEquals(listOf(1, 3), Metrics.resetMarks(dates, listOf(d(5), d(20))))
+        assertEquals("a reset before the range has nothing to split", emptyList<Int>(), Metrics.resetMarks(dates, listOf(d(1))))
+        assertEquals("a reset with no session since marks nothing", emptyList<Int>(), Metrics.resetMarks(dates, listOf(d(25))))
+        assertEquals("two resets between the same sessions mark once", listOf(2), Metrics.resetMarks(dates, listOf(d(10), d(12))))
+    }
+
     @Test fun mostLoggedBreaksTiesByRecency() {
         val s = Metrics.sessions(
             session(d(1), 1, 100.0 to 5) + session(d(3), 1, 100.0 to 5) +

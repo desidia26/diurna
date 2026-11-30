@@ -48,7 +48,8 @@ private val LabelStyle = TextStyle(fontSize = 10.sp)
 /**
  * A line chart with three labelled gridlines; [yRange] fixes the scale (e.g. 1–5 ratings), else it fits the data.
  * [ticks], when given, marks single days under the plot on the same x-axis as the series (yes days under a
- * rolling yes/no line, which on its own smears one day across a week).
+ * rolling yes/no line, which on its own smears one day across a week). [marks] draws a dashed upright
+ * just before each of those indexes (where a run starts over, e.g. after a form reset).
  */
 @Composable
 fun LineChart(
@@ -59,7 +60,9 @@ fun LineChart(
     height: Dp = 140.dp,
     label: (Double) -> String = { it.roundToInt().toString() },
     ticks: List<Boolean> = emptyList(),
+    marks: List<Int> = emptyList(),
 ) {
+    val markColor = MaterialTheme.colorScheme.onSurfaceVariant
     val all = series.flatMap { it.values }.filterNotNull()
     val (lo, hi) = yRange?.let { it.start to it.endInclusive } ?: fit(all)
     val grid = MaterialTheme.colorScheme.outline
@@ -83,6 +86,14 @@ fun LineChart(
                 val x = if (n <= 1) plotW / 2 else plotW * i / (n - 1)
                 drawRoundRect(tickColor.copy(alpha = 0.85f), Offset(x - w / 2, baseY), Size(w, h), CornerRadius(1.dp.toPx()))
             }
+        }
+        val points = series.maxOfOrNull { it.values.size } ?: 0
+        marks.filter { it in 1 until points }.forEach { i ->
+            val x = plotW * (i - 0.5f) / (points - 1)
+            drawLine(
+                markColor, Offset(x, top), Offset(x, top + plotH), strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+            )
         }
         series.forEach { s ->
             val n = s.values.size

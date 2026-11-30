@@ -23,6 +23,7 @@ class LibraryRepository(
     private val ingredients = db.recipeIngredientDao()
     private val food = db.foodDao()
     private val exercises = db.exerciseDao()
+    private val resets = db.exerciseResetDao()
 
     sealed interface Result {
         data object Ok : Result
@@ -497,6 +498,19 @@ class LibraryRepository(
 
     /** False when the exercise has history or is in a routine workout; hide it instead. */
     suspend fun deleteExercise(id: Long): Boolean = exercises.deleteIfUnused(id) > 0
+
+    /** Marks [date] as the day [exerciseId]'s form was reset; marking the same day again replaces the note. */
+    suspend fun markReset(exerciseId: Long, date: LocalDate, note: String) =
+        resets.upsert(ExerciseResetEntity(exerciseId = exerciseId, date = date.toString(), note = cleanResetNote(note)))
+
+    suspend fun removeReset(id: Long) = resets.delete(id)
+
+    companion object {
+        const val RESET_NOTE_MAX = 120
+
+        /** One short line; blank is no note. */
+        fun cleanResetNote(raw: String): String? = raw.replace(Regex("\\s+"), " ").trim().take(RESET_NOTE_MAX).trimEnd().ifEmpty { null }
+    }
 }
 
 

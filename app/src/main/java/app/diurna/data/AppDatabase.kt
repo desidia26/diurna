@@ -35,8 +35,9 @@ import app.diurna.domain.DailyMetrics
         DeloadWeekEntity::class,
         MetricLogEntryEntity::class,
         SleepPeriodEntity::class,
+        ExerciseResetEntity::class,
     ],
-    version = 24,
+    version = 25,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDatabase.Migration1To2::class),
@@ -81,6 +82,8 @@ import app.diurna.domain.DailyMetrics
         AutoMigration(from = 22, to = 23),
         // v24: sleep sessions read from Health Connect (#117).
         AutoMigration(from = 23, to = 24),
+        // v25: form resets, which restart an exercise's records.
+        AutoMigration(from = 24, to = 25),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -99,6 +102,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun nutrientValueDao(): NutrientValueDao
     abstract fun deloadDao(): DeloadDao
     abstract fun sleepDao(): SleepDao
+    abstract fun exerciseResetDao(): ExerciseResetDao
 
     /** v2: food estimates, body weight, finalized-day snapshots. The v1 estimate columns were never written. */
     @DeleteColumn(tableName = "food_entry", columnName = "kcal_estimate")

@@ -236,6 +236,24 @@ data class RoutineDayEntity(
 @Entity(tableName = "deload_week")
 data class DeloadWeekEntity(@PrimaryKey val monday: String)
 
+/**
+ * The day an exercise's form was reset: the lifter changed how they do it, so weights dropped on
+ * purpose. Records and the e1RM trend start over from [date]; volume and set hints don't change.
+ * A label like a deload week: no set is rewritten. Several per exercise, one per day.
+ */
+@Entity(
+    tableName = "exercise_reset",
+    foreignKeys = [ForeignKey(ExerciseEntity::class, ["id"], ["exercise_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["exercise_id", "date"], unique = true)],
+)
+data class ExerciseResetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "exercise_id") val exerciseId: Long,
+    val date: String,
+    /** Why, in the lifter's words ("strict pause, no bounce"). */
+    val note: String? = null,
+)
+
 @Entity(tableName = "day")
 data class DayEntity(
     @PrimaryKey val date: String,

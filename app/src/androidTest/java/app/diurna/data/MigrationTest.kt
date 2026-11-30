@@ -830,4 +830,31 @@ class MigrationTest {
         assertTrue(duplicate.isFailure)
         db.close()
     }
+
+    @Test fun v24ToV25AddsFormResetsAndKeepsSets() {
+        helper.createDatabase(dbName + "-25", 24).use { db ->
+            db.execSQL("INSERT INTO exercise (id, name, hidden, kind) VALUES (1, 'Bench press', 0, 'strength')")
+            db.execSQL("INSERT INTO exercise (id, name, hidden, kind) VALUES (2, 'Squat', 0, 'strength')")
+        }
+        val db = helper.runMigrationsAndValidate(dbName + "-25", 25, true)
+        db.query("SELECT COUNT(*) FROM exercise_reset").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("starts with no resets", 0, it.getInt(0))
+        }
+        db.query("SELECT COUNT(*) FROM exercise").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(2, it.getInt(0))
+        }
+        db.execSQL("INSERT INTO exercise_reset (exercise_id, date, note) VALUES (1, '2026-11-20', 'strict pause')")
+        db.execSQL("INSERT INTO exercise_reset (exercise_id, date, note) VALUES (1, '2026-12-01', NULL)")
+        // One per exercise per day.
+        assertTrue(runCatching { db.execSQL("INSERT INTO exercise_reset (exercise_id, date) VALUES (1, '2026-11-20')") }.isFailure)
+        db.execSQL("PRAGMA foreign_keys = ON")
+        db.execSQL("DELETE FROM exercise WHERE id = 1")
+        db.query("SELECT COUNT(*) FROM exercise_reset").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("go with their exercise", 0, it.getInt(0))
+        }
+        db.close()
+    }
 }
