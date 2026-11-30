@@ -83,6 +83,9 @@ class CheckInWidgetMidnightReceiver : BroadcastReceiver() {
         val pending = goAsync()
         context.container.appScope.launch {
             try {
+                // A spoofed APPWIDGET_UPDATE can arm this with no widget placed; the chain ends here.
+                // If the check itself fails, keep going: a missed redraw is worse than a spare alarm.
+                if (!runCatching { CheckInWidgetRefresh.hasWidgets(context) }.getOrDefault(true)) return@launch
                 // Re-armed first so a failed draw doesn't end the nightly refresh.
                 CheckInWidgetRefresh.scheduleMidnight(context)
                 try {
