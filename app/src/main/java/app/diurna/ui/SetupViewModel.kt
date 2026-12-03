@@ -14,6 +14,7 @@ import app.diurna.data.ImportApply
 import app.diurna.data.ImportFailed
 import app.diurna.data.SettingsStore
 import app.diurna.domain.ExportArchive
+import app.diurna.domain.Metrics
 import android.net.Uri
 import app.diurna.wallpaper.LockStyle
 import kotlinx.coroutines.Dispatchers
@@ -115,10 +116,25 @@ class SetupViewModel(private val c: AppContainer) : ScreenViewModel(c.actions) {
     val justImported = MutableStateFlow(ImportApply.takeImported(c.appContext))
     fun dismissImported() { justImported.value = false }
 
+    /** Which days Export takes: [exportCustom] when one was picked, otherwise this preset (All by default). */
+    val exportPreset = MutableStateFlow(Metrics.Range.ALL)
+    val exportCustom = MutableStateFlow<ExportArchive.Window?>(null)
+    fun setExportPreset(range: Metrics.Range) { exportPreset.value = range; exportCustom.value = null }
+    fun setExportCustom(a: LocalDate, b: LocalDate) { ExportArchive.custom(a, b, LocalDate.now())?.let { exportCustom.value = it } }
+    fun exportWindow(): ExportArchive.Window? = exportCustom.value ?: ExportArchive.window(exportPreset.value, LocalDate.now())
+
+    // Fixed when the file picker opens, so the file's name and contents agree even across midnight.
+    private var exporting: ExportArchive.Window? = null
+    fun exportFileName(): String = exportWindow().let { exporting = it; DataTransfer.fileName(window = it) }
+
     fun export(uri: Uri) = io("setup.export") {
+        val window = exporting
         transferMessage.value = runCatching {
-            c.appContext.contentResolver.openOutputStream(uri)?.use { c.transfer.export(it) } ?: error("no file")
-        }.fold({ "Exported" }, { "Export failed. Try again, or pick another place to save it." })
+            c.appContext.contentResolver.openOutputStream(uri)?.use { c.transfer.export(it, window) } ?: error("no file")
+        }.fold(
+            { window?.let { "Exported ${spanText(it.from, it.to)}" } ?: "Exported" },
+            { "Export failed. Try again, or pick another place to save it." },
+        )
     }
 
     fun stageImport(uri: Uri) = io("setup.stage_import") {
@@ -131,6 +147,9 @@ class SetupViewModel(private val c: AppContainer) : ScreenViewModel(c.actions) {
                 ExportArchive.Problem.NotAnExport -> "That file isn't a Diurna export."
                 ExportArchive.Problem.Newer -> "That export is from a newer version of Diurna. Update the app first."
                 ExportArchive.Problem.Damaged -> "That export is damaged and can't be read."
+                is ExportArchive.Problem.Partial ->
+                    "That export holds only some days" + (spanText(e.problem.from, e.problem.to)?.let { " ($it)" } ?: "") +
+                        ", so importing it would lose the rest. Import an export of everything instead."
             }
         }
     }
@@ -222,4 +241,13 @@ class SetupViewModel(private val c: AppContainer) : ScreenViewModel(c.actions) {
     fun cancelBackfill() {
         DetailBackfillWorker.cancel(c.appContext)
     }
+}
+
+/** "Sep 7 – Dec 2, 2026" (the year once when both ends share it; one date for one day), or null without both ends. */
+fun spanText(from: LocalDate?, to: LocalDate?): String? {
+    if (from == null || to == null) return null
+    val full = java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy")
+    val short = java.time.format.DateTimeFormatter.ofPattern("MMM d")
+    return if (from == to) to.format(full)
+    else if (from.year == to.year) "${from.format(short)} – ${to.format(full)}" else "${from.format(full)} – ${to.format(full)}"
 }

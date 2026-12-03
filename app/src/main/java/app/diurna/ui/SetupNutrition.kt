@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -26,6 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,6 +53,8 @@ import app.diurna.ai.XaiChat
 import app.diurna.data.DataTransfer
 import app.diurna.data.SettingsStore.ProfileDraft
 import app.diurna.domain.Activity
+import app.diurna.domain.ExportArchive
+import app.diurna.domain.Metrics
 import app.diurna.domain.Goal
 import app.diurna.domain.Sex
 import java.time.Instant
@@ -416,6 +422,9 @@ fun BackupsCard(vm: SetupViewModel) {
     val message by vm.transferMessage.collectAsStateWithLifecycle()
     val staged by vm.stagedImport.collectAsStateWithLifecycle()
     val imported by vm.justImported.collectAsStateWithLifecycle()
+    val preset by vm.exportPreset.collectAsStateWithLifecycle()
+    val custom by vm.exportCustom.collectAsStateWithLifecycle()
+    var pickingRange by remember { mutableStateOf(false) }
     val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         uri?.let(vm::export)
     }
@@ -435,12 +444,29 @@ fun BackupsCard(vm: SetupViewModel) {
         OutlinedButton(onClick = vm::backupNow) { Text("Back up now") }
         // Backups live in the app's own folder, which uninstalling deletes; an export is saved wherever you pick.
         Hint("To move to a new install, export everything to a file you keep (Downloads, a cloud drive), then import it there. API keys and AI provider settings aren't included.")
+        Label("Export")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Metrics.Range.entries.forEach { r ->
+                FilterChip(selected = custom == null && preset == r, onClick = { vm.setExportPreset(r) }, label = { Text(r.label) })
+            }
+            FilterChip(
+                selected = custom != null,
+                onClick = { pickingRange = true },
+                label = { Text(custom?.let { spanText(it.from, it.to) } ?: "Custom…") },
+            )
+        }
+        if (custom != null || preset != Metrics.Range.ALL) {
+            Hint("Only these days, with their photos: for reading, say in an AI chat. Settings stay out, and it can't be imported.")
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { exportTo.launch(DataTransfer.fileName()) }) { Text("Export everything") }
+            OutlinedButton(onClick = { exportTo.launch(vm.exportFileName()) }) {
+                Text(if (custom == null && preset == Metrics.Range.ALL) "Export everything" else "Export these days")
+            }
             OutlinedButton(onClick = { importFrom.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Import…") }
         }
         message?.let { Hint(it) }
     }
+    if (pickingRange) ExportRangeDialog(vm.exportWindow(), onPick = { a, b -> vm.setExportCustom(a, b); pickingRange = false }) { pickingRange = false }
     staged?.let { s ->
         val from = runCatching { LocalDateTime.parse(s.manifest.exportedAt).format(DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm")) }
             .getOrDefault(s.manifest.exportedAt)
@@ -459,6 +485,44 @@ fun BackupsCard(vm: SetupViewModel) {
     }
 }
 
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExportRangeDialog(current: ExportArchive.Window?, onPick: (LocalDate, LocalDate) -> Unit, onDismiss: () -> Unit) {
+    fun millis(d: LocalDate) = d.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    fun date(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
+    val state = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = current?.let { millis(it.from) },
+        initialSelectedEndDateMillis = current?.let { millis(it.to) },
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = !date(utcTimeMillis).isAfter(LocalDate.now())
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            val start = state.selectedStartDateMillis
+            TextButton(
+                onClick = { start?.let { s -> onPick(date(s), date(state.selectedEndDateMillis ?: s)) } },
+                enabled = start != null,
+            ) { Text("Set") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        // Material's headline is sized for a full-screen picker and wraps in a dialog.
+        DateRangePicker(
+            state, Modifier.weight(1f),
+            headline = {
+                val start = state.selectedStartDateMillis?.let(::date)
+                Text(
+                    spanText(start, (state.selectedEndDateMillis?.let(::date) ?: start)) ?: "Pick the first day",
+                    Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+        )
+    }
+}
 
 @Composable
 fun DetailBackfillCard(vm: SetupViewModel) {

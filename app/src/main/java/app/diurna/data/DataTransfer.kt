@@ -40,19 +40,28 @@ class DataTransfer(
     /** The schema the running app is at; exports record it and imports must not be newer. */
     private val schema: Int get() = backups.schema
 
-    suspend fun export(out: OutputStream) = backups.exclusive {
+    /**
+     * Everything, or with [window] only those days: a ranged export is for reading, so it leaves out
+     * settings (the porch code among them) and photos of other days, and can't be imported.
+     */
+    suspend fun export(out: OutputStream, window: ExportArchive.Window? = null) = backups.exclusive {
         withContext(Dispatchers.IO) {
             val db = File(scratchDir, "export.db")
             try {
                 backups.snapshot(db)
+                val keepPhotos = window?.let { prune(db, it) }
                 ZipOutputStream(out.buffered()).use { zip ->
-                    val manifest = ExportArchive.Manifest(ExportArchive.FORMAT, schema, versionCode, now().format(STAMP))
+                    val manifest = ExportArchive.Manifest(
+                        if (window == null) ExportArchive.FORMAT else ExportArchive.FORMAT_RANGED,
+                        schema, versionCode, now().format(STAMP), window?.from, window?.to,
+                    )
                     zip.putNextEntry(ZipEntry(ExportArchive.MANIFEST))
                     zip.write(ExportArchive.manifestJson(manifest).toByteArray())
                     zip.add(ExportArchive.DATABASE, db)
-                    backups.settingsFile.takeIf { it.isFile }?.let { zip.add(ExportArchive.SETTINGS, it) }
+                    if (window == null) backups.settingsFile.takeIf { it.isFile }?.let { zip.add(ExportArchive.SETTINGS, it) }
                     photos.dir.listFiles().orEmpty()
                         .filter { it.isFile && PhotoSizing.FILE_NAME.matches(it.name) && it.length() <= PhotoSizing.MAX_BYTES }
+                        .filter { keepPhotos == null || it.name in keepPhotos }
                         .forEach { zip.add(ExportArchive.PHOTO_DIR + it.name, it) }
                 }
             } finally {
@@ -60,6 +69,24 @@ class DataTransfer(
             }
         }
     }
+
+    /** Cuts the copy at [db] down to [w] and shrinks it; returns the photo names it still points at. */
+    private fun prune(db: File, w: ExportArchive.Window): Set<String> =
+        SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READWRITE).use { copy ->
+            copy.beginTransaction()
+            try {
+                ExportArchive.pruneStatements(w).forEach(copy::execSQL)
+                copy.setTransactionSuccessful()
+            } finally {
+                copy.endTransaction()
+            }
+            copy.execSQL("VACUUM") // deleted rows otherwise stay in the file's free pages
+            buildSet {
+                copy.rawQuery("SELECT photo FROM food_entry WHERE photo IS NOT NULL UNION SELECT file_name FROM food_photo", null).use { c ->
+                    while (c.moveToNext()) add(c.getString(0))
+                }
+            }
+        }
 
     data class Staged(val manifest: ExportArchive.Manifest, val days: Int)
 
@@ -146,8 +173,11 @@ class DataTransfer(
         private const val TAG = "DiurnaTransfer"
         private val STAMP: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME
 
-        fun fileName(now: LocalDateTime = LocalDateTime.now()): String =
-            "diurna-export-${now.format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))}.zip"
+        fun fileName(now: LocalDateTime = LocalDateTime.now(), window: ExportArchive.Window? = null): String =
+            window?.let { "diurna-export-${it.from.format(DAY)}-to-${it.to.format(DAY)}.zip" }
+                ?: "diurna-export-${now.format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))}.zip"
+
+        private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd")
 
         /** Starts the app afresh so [ImportApply] runs before anything opens the database. */
         fun restart(context: Context) {
