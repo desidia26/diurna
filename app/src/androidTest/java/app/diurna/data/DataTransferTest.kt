@@ -66,6 +66,53 @@ class DataTransferTest {
         assertFalse(File(root, "staging").exists())
     }
 
+    @Test fun aRangedExportHoldsOnlyItsDaysAndCantBeImported() = runTest {
+        val lastWeek = t.mon.minusDays(7)
+        val oldPhoto = t.food.photos.newName()
+        val newPhoto = t.food.photos.newName()
+        File(t.photoDir, oldPhoto).writeBytes(byteArrayOf(1))
+        File(t.photoDir, newPhoto).writeBytes(byteArrayOf(2))
+        t.food.add(lastWeek, "toast", oldPhoto)
+        t.food.add(t.mon, "pasta", newPhoto)
+        val push = t.template("Push A", "Bench press")
+        t.days.startWorkout(lastWeek, push)
+        t.fill(lastWeek, "Bench press", 175.0, 5, 5)
+        t.days.startWorkout(t.mon, push)
+        t.fill(t.mon, "Bench press", 180.0, 5)
+
+        val window = ExportArchive.Window(t.mon, t.mon.plusDays(6))
+        val zip = ByteArrayOutputStream().also { transfer.export(it, window) }.toByteArray()
+        val names = mutableListOf<String>()
+        val unpacked = File(root, "ranged").apply { mkdirs() }
+        java.util.zip.ZipInputStream(ByteArrayInputStream(zip)).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                names += e.name
+                File(unpacked, e.name).apply { parentFile?.mkdirs() }.outputStream().use { z.copyTo(it) }
+            }
+        }
+        assertTrue(names.toString(), ExportArchive.PHOTO_DIR + newPhoto in names)
+        assertFalse("photos of other days stay out", ExportArchive.PHOTO_DIR + oldPhoto in names)
+        assertFalse("settings stay out", ExportArchive.SETTINGS in names)
+        val manifest = ExportArchive.parseManifest(File(unpacked, ExportArchive.MANIFEST).readText())!!
+        assertEquals(ExportArchive.FORMAT_RANGED to window.from, manifest.format to manifest.from)
+
+        SQLiteDatabase.openDatabase(File(unpacked, ExportArchive.DATABASE).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            fun count(sql: String) = db.rawQuery(sql, null).use { it.moveToFirst(); it.getInt(0) }
+            assertEquals(1, count("SELECT COUNT(*) FROM day"))
+            assertEquals(1, count("SELECT COUNT(*) FROM food_entry"))
+            assertEquals(1, count("SELECT COUNT(*) FROM day_workout"))
+            assertEquals("last week's sets are gone", 0, count("SELECT COUNT(*) FROM exercise_set WHERE weight = 175.0"))
+            assertEquals("this week's done set stays", 1, count("SELECT COUNT(*) FROM exercise_set WHERE reps IS NOT NULL"))
+            assertEquals(1, count("SELECT COUNT(DISTINCT workout_id) FROM logged_exercise"))
+            assertEquals("the library stays", 1, count("SELECT COUNT(*) FROM exercise WHERE name = 'Bench press'"))
+            assertEquals(0, count("SELECT COUNT(*) FROM food_photo WHERE file_name = '$oldPhoto'"))
+            db.rawQuery("PRAGMA foreign_key_check", null).use { assertEquals("no orphans", 0, it.count) }
+        }
+
+        assertProblem(ExportArchive.Problem.Partial(window.from, window.to), zip)
+    }
+
     @Test fun refusesEntriesOutsideTheExport() = runTest {
         val zip = zipOf(ExportArchive.MANIFEST to manifest(backups.schema), "../evil" to "x")
         assertProblem(ExportArchive.Problem.NotAnExport, zip)
