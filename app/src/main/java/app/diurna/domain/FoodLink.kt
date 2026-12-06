@@ -7,7 +7,8 @@ import java.util.Locale
 /**
  * What the Day screen's food box does with what was typed: plain words go to the AI estimate as
  * always; anything with a web link goes to recipe import instead, so a link is never estimated
- * as if its letters were food.
+ * as if its letters were food. A meal pasted from a Claude chat (JSON with a "diurna_meal" key)
+ * goes to meal import, ahead of any link in its note.
  */
 object FoodLink {
     sealed interface Route {
@@ -20,7 +21,12 @@ object FoodLink {
          * or null when there are none (an opaque short link), so nothing is guessed from it.
          */
         data class Link(val url: String, val fallback: String?) : Route
+
+        /** [text] is a Claude chat's meal JSON, as pasted (fences and words around it included). */
+        data class Meal(val text: String) : Route
     }
+
+    private val MEAL_KEY = Regex(""""diurna_meal"\s*:""")
 
     // A scheme is required: "www.x.com" or "eggs.toast" stay plain text, so typing can't misfire.
     private val URL_RE = Regex("""(?i)\bhttps?://[^\s<>"]+""")
@@ -30,6 +36,7 @@ object FoodLink {
     private val EXTENSION = Regex("""\.[A-Za-z0-9]{1,5}$""")
 
     fun route(text: String): Route {
+        if (MEAL_KEY.containsMatchIn(text)) return Route.Meal(text)
         val m = URL_RE.find(text) ?: return Route.Plain(text)
         val url = m.value.trimEnd { it in TRAILING }
         val around = (text.substring(0, m.range.first) + " " + text.substring(m.range.last + 1))

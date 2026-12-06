@@ -45,15 +45,18 @@ class LibraryRepository(
         ingredients.forMeal(mealId)
 
     /** Adds a meal, or updates it when [meal] has an id. Past entries keep the numbers they were logged with. */
-    suspend fun saveMeal(meal: MealEntity): Result = when (val v = validate(meal)) {
-        is Validated.Bad -> v.problem
+    suspend fun saveMeal(meal: MealEntity): Result = saveMealReturning(meal).first
+
+    /** [saveMeal], also returning the saved meal with its id (null on a problem) so it can be logged straight away. */
+    suspend fun saveMealReturning(meal: MealEntity): Pair<Result, MealEntity?> = when (val v = validate(meal)) {
+        is Validated.Bad -> v.problem to null
         is Validated.Good -> {
             val id = if (meal.id == 0L) meals.insert(v.meal) else {
                 meals.update(v.meal)
                 meal.id
             }
             nutrients?.syncMealFromOff(id, OffSnapshot.decode(v.meal.offSnapshotJson))
-            Result.Ok
+            Result.Ok to v.meal.copy(id = id)
         }
     }
 

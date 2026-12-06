@@ -71,4 +71,15 @@ class FoodLinkTest {
             "https is a protocol", "chicken http bowl", "Café au lait: 12 oz",
         ).forEach { assertEquals(Route.Plain(it), FoodLink.route(it)) }
     }
+
+    @Test fun aPastedClaudeMealRoutesToMealImportEvenWithALinkInIt() {
+        val json = """{"diurna_meal": 1, "name": "Bowl", "note": "from https://example.com/bowl-recipe"}"""
+        assertEquals(Route.Meal(json), FoodLink.route(json))
+        val reply = "Here you go:\n```json\n$json\n```"
+        assertEquals(Route.Meal(reply), FoodLink.route(reply))
+    }
+
+    @Test fun wordsMentioningDiurnaMealStayPlain() {
+        assertEquals(Route.Plain("diurna_meal bowl"), FoodLink.route("diurna_meal bowl"))
+    }
 }
