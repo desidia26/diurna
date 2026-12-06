@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import app.diurna.domain.AminoAcids
 import app.diurna.domain.Cardio
 import app.diurna.domain.ExerciseNote
+import app.diurna.domain.MicronutrientProfile
 import app.diurna.domain.RecipeMath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +47,16 @@ class LibraryRepository(
 
     /** Adds a meal, or updates it when [meal] has an id. Past entries keep the numbers they were logged with. */
     suspend fun saveMeal(meal: MealEntity): Result = saveMealReturning(meal).first
+
+    /**
+     * A meal pasted as JSON ([MealJson]): saved like [saveMeal], with [micros] (per serving) replacing
+     * the meal's own, so a re-paste that leaves them out clears them. Returns the saved meal to log.
+     */
+    suspend fun saveMealJson(meal: MealEntity, micros: MicronutrientProfile): Pair<Result, MealEntity?> = db.withTransaction {
+        val (r, saved) = saveMealReturning(meal)
+        if (saved != null) nutrients?.replace(NutrientOwner.MEAL, saved.id, micros, NutrientSource.JSON)
+        r to saved
+    }
 
     /** [saveMeal], also returning the saved meal with its id (null on a problem) so it can be logged straight away. */
     suspend fun saveMealReturning(meal: MealEntity): Pair<Result, MealEntity?> = when (val v = validate(meal)) {

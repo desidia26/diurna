@@ -3,7 +3,7 @@ package app.diurna.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import app.diurna.data.ClaudeMeal
+import app.diurna.data.MealJson
 import androidx.compose.foundation.clickable
 import app.diurna.R
 import androidx.compose.ui.res.painterResource
@@ -191,15 +191,15 @@ fun MealsPage(vm: LibraryViewModel, onBack: () -> Unit) {
             var copied by remember { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Hint(
-                    "Planning meals in a Claude chat? Copy this prompt into the chat once. Then paste each meal Claude " +
-                        "writes into the Day screen's food box to save it with Claude's numbers.",
+                    "Paste a meal as JSON into the Day screen's food box to save it with exactly those numbers. " +
+                        "Planning meals in an AI chat? Copy this prompt into the chat once so it writes that JSON.",
                 )
                 TextButton(onClick = {
                     copied = runCatching {
                         context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Diurna meal prompt", ClaudeMeal.PROMPT))
+                            .setPrimaryClip(ClipData.newPlainText("Diurna meal JSON prompt", MealJson.PROMPT))
                     }.isSuccess
-                }) { Text(if (copied) "Prompt copied" else "Copy prompt for Claude") }
+                }) { Text(if (copied) "Prompt copied" else "Copy JSON prompt") }
             }
         }
         if (meals.isEmpty()) item { Hint("Nothing here yet. Add a meal, recipe, or restaurant dish, or save one from a Day food entry.") }

@@ -7,7 +7,7 @@ import java.util.Locale
 /**
  * What the Day screen's food box does with what was typed: plain words go to the AI estimate as
  * always; anything with a web link goes to recipe import instead, so a link is never estimated
- * as if its letters were food. A meal pasted from a Claude chat (JSON with a "diurna_meal" key)
+ * as if its letters were food. A meal pasted as JSON (with a "diurna_meal" key)
  * goes to meal import, ahead of any link in its note.
  */
 object FoodLink {
@@ -22,7 +22,7 @@ object FoodLink {
          */
         data class Link(val url: String, val fallback: String?) : Route
 
-        /** [text] is a Claude chat's meal JSON, as pasted (fences and words around it included). */
+        /** [text] is a meal's JSON, as pasted (fences and words around it included). */
         data class Meal(val text: String) : Route
     }
 

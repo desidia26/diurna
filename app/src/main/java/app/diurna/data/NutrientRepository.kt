@@ -57,9 +57,23 @@ class NutrientRepository(private val db: AppDatabase) {
         val meal = meals.get(mealId)
         val mealSnap = OffSnapshot.decode(meal?.offSnapshotJson)
         syncMealFromOff(mealId, mealSnap)
-        val snap = OffSnapshot.decode(entry.offSnapshotJson) ?: mealSnap ?: return
+        val snap = OffSnapshot.decode(entry.offSnapshotJson) ?: mealSnap
+        if (snap == null) {
+            copyJsonMealToEntry(mealId, entryId, servings)
+            return
+        }
         val eaten = OffMicrosBackfill.profileForGrams(snap, snap.servingGrams() * servings) ?: return
         replace(NutrientOwner.FOOD_ENTRY, entryId, eaten, NutrientSource.OFF)
+    }
+
+    /**
+     * A pasted JSON meal's micros are already per serving, so the entry gets them × [servings].
+     * Rows from any other source are per basis and never scaled this way.
+     */
+    private suspend fun copyJsonMealToEntry(mealId: Long, entryId: Long, servings: Double) {
+        val rows = dao.forOwner(NutrientOwner.MEAL, mealId)
+        if (rows.isEmpty() || rows.any { it.source != NutrientSource.JSON }) return
+        replace(NutrientOwner.FOOD_ENTRY, entryId, NutrientValues.toProfile(rows).scale(servings), NutrientSource.JSON)
     }
 
     /** Explicit servings edit after the saved meal was deleted; keep units/source and missingness. */

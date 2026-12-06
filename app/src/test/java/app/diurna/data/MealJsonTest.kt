@@ -1,14 +1,15 @@
 package app.diurna.data
 
-import app.diurna.data.ClaudeMeal.Parsed
+import app.diurna.data.MealJson.Parsed
+import app.diurna.domain.NutrientId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ClaudeMealTest {
-    private fun ok(text: String) = ClaudeMeal.parse(text) as Parsed.Ok
-    private fun problem(text: String) = (ClaudeMeal.parse(text) as Parsed.Problem).message
+class MealJsonTest {
+    private fun ok(text: String) = MealJson.parse(text) as Parsed.Ok
+    private fun problem(text: String) = (MealJson.parse(text) as Parsed.Problem).message
 
     private val bowl = """
         {
@@ -29,15 +30,15 @@ class ClaudeMealTest {
         assertEquals(48, m.proteinG)
         assertEquals(62, m.carbsG)
         assertEquals(19, m.fatG)
-        assertEquals("1 container · ${ClaudeMeal.NOTE_TAG}", m.note)
+        assertEquals("1 container · ${MealJson.NOTE_TAG}", m.note)
         assertNull(m.fiberG)
         assertNull(m.servingsYield)
         assertNull(m.cookedWeightG)
         assertTrue(r.warnings.isEmpty())
     }
 
-    @Test fun claudesUsualReplyAroundTheJsonIsIgnored() {
-        // Claude wraps JSON in a fenced block with a sentence either side.
+    @Test fun aChatReplyAroundTheJsonIsIgnored() {
+        // AI chats wrap JSON in a fenced block with a sentence either side.
         val reply = "Here's the meal for Diurna:\n\n```json\n$bowl\n```\n\nLet me know if you want {changes}."
         assertEquals("Chicken rice bowl", ok(reply).meal.name)
     }
@@ -57,7 +58,7 @@ class ClaudeMealTest {
         assertEquals(1100, m.leuMg)
         assertNull(m.sugarsG) // null means unknown
         assertNull(m.omega3G)
-        assertEquals(ClaudeMeal.NOTE_TAG, m.note)
+        assertEquals(MealJson.NOTE_TAG, m.note)
     }
 
     @Test fun decimalsRoundToWholeNumbers() {
@@ -71,8 +72,8 @@ class ClaudeMealTest {
         val long = "a".repeat(500)
         val m = ok("""{"diurna_meal":1,"name":"  Bowl\u0000\n two  ","kcal":1,"protein_g":0,"carbs_g":0,"fat_g":0,"note":"$long"}""").meal
         assertEquals("Bowl two", m.name)
-        assertTrue(m.note!!.length <= ClaudeMeal.MAX_NOTE + ClaudeMeal.NOTE_TAG.length + 3)
-        assertTrue(m.note!!.endsWith(ClaudeMeal.NOTE_TAG))
+        assertTrue(m.note!!.length <= MealJson.MAX_NOTE + MealJson.NOTE_TAG.length + 3)
+        assertTrue(m.note!!.endsWith(MealJson.NOTE_TAG))
     }
 
     @Test fun missingRequiredFieldsAreNamed() {
@@ -91,20 +92,20 @@ class ClaudeMealTest {
 
     @Test fun versionIsChecked() {
         assertEquals(
-            "This was made for a newer Diurna. Update the app, or ask Claude for version 1.",
+            "This was made for a newer Diurna. Update the app, or ask for version 1.",
             problem("""{"diurna_meal":2,"name":"X","kcal":1,"protein_g":0,"carbs_g":0,"fat_g":0}"""),
         )
-        assertEquals(ClaudeMeal.NOT_A_MEAL, problem("""{"name":"X","kcal":1,"protein_g":0,"carbs_g":0,"fat_g":0}"""))
+        assertEquals(MealJson.NOT_A_MEAL, problem("""{"name":"X","kcal":1,"protein_g":0,"carbs_g":0,"fat_g":0}"""))
     }
 
     @Test fun brokenOrMissingJsonIsAProblemNotACrash() {
-        assertEquals(ClaudeMeal.BAD_JSON, problem("""{"diurna_meal":1,"name":"X","kcal":"""))
-        assertEquals(ClaudeMeal.NOT_A_MEAL, problem("chicken and rice"))
-        assertEquals(ClaudeMeal.TOO_LONG, problem("{\"diurna_meal\":1,\"note\":\"" + "x".repeat(ClaudeMeal.MAX_TEXT) + "\"}"))
+        assertEquals(MealJson.BAD_JSON, problem("""{"diurna_meal":1,"name":"X","kcal":"""))
+        assertEquals(MealJson.NOT_A_MEAL, problem("chicken and rice"))
+        assertEquals(MealJson.TOO_LONG, problem("{\"diurna_meal\":1,\"note\":\"" + "x".repeat(MealJson.MAX_TEXT) + "\"}"))
     }
 
     @Test fun aListOfMealsAsksForOneAtATime() {
-        assertEquals(ClaudeMeal.ONE_AT_A_TIME, problem("```json\n[$bowl, $bowl]\n```"))
+        assertEquals(MealJson.ONE_AT_A_TIME, problem("```json\n[$bowl, $bowl]\n```"))
     }
 
     @Test fun caloriesThatDisagreeWithTheMacrosWarnButStillParse() {
@@ -127,12 +128,44 @@ class ClaudeMealTest {
     }
 
     @Test fun thePromptsOwnExampleParsesCleanly() {
-        val r = ok(ClaudeMeal.EXAMPLE)
+        val r = ok(MealJson.EXAMPLE)
         assertTrue(r.warnings.isEmpty())
-        assertTrue(ClaudeMeal.EXAMPLE in ClaudeMeal.PROMPT)
+        assertTrue(MealJson.EXAMPLE in MealJson.PROMPT)
     }
 
     @Test fun thePromptNamesEveryKeyTheParserReads() {
-        ClaudeMeal.OPTIONAL_KEYS.forEach { assertTrue(it, it in ClaudeMeal.PROMPT) }
+        (MealJson.OPTIONAL_KEYS + MealJson.MICRO_KEYS.keys).forEach { assertTrue(it, it in MealJson.PROMPT) }
+    }
+
+    @Test fun microsAreOptionalAndKeptAsSentInTheirUnits() {
+        val r = ok(
+            """{"diurna_meal":1,"name":"Salmon bowl","kcal":620,"protein_g":40,"carbs_g":55,"fat_g":26,
+               "sodium_mg":840,"potassium_mg":910.5,"vitamin_b12_ug":2.4,"vitamin_d_ug":0,
+               "vitamin_a_rae_ug":null,"folate_dfe_ug":95}"""
+        )
+        assertEquals(840.0, r.micros[NutrientId.SODIUM]!!, 0.0)
+        assertEquals(910.5, r.micros[NutrientId.POTASSIUM]!!, 0.0)
+        assertEquals(2.4, r.micros[NutrientId.VITAMIN_B12]!!, 0.0) // not rounded: µg amounts are small
+        assertEquals(0.0, r.micros[NutrientId.VITAMIN_D]!!, 0.0) // a real zero
+        assertNull(r.micros[NutrientId.VITAMIN_A_RAE]) // null is unknown
+        assertNull(r.micros[NutrientId.IRON]) // absent is unknown
+        assertEquals(95.0, r.micros[NutrientId.FOLATE_DFE]!!, 0.0)
+    }
+
+    @Test fun noMicrosMeansNoneKnown() {
+        assertTrue(!ok(bowl).micros.hasAny)
+    }
+
+    @Test fun badMicrosAreRefusedByName() {
+        val base = """"diurna_meal":1,"name":"X","kcal":1,"protein_g":0,"carbs_g":0,"fat_g":0"""
+        assertEquals("\u201csodium_mg\u201d isn't a number.", problem("{$base,\"sodium_mg\":\"840\"}"))
+        assertEquals("\u201ciron_mg\u201d can't be negative.", problem("{$base,\"iron_mg\":-1}"))
+        assertEquals("\u201cvitamin_c_mg\u201d is too big (most is 100000).", problem("{$base,\"vitamin_c_mg\":200000}"))
+    }
+
+    @Test fun everyMicronutrientHasAKey() {
+        NutrientId.entries.forEach { id -> assertTrue(id.id, MealJson.MICRO_KEYS.values.contains(id)) }
+        assertEquals("sodium_mg", MealJson.MICRO_KEYS.entries.first { it.value == NutrientId.SODIUM }.key)
+        assertEquals("vitamin_a_rae_ug", MealJson.MICRO_KEYS.entries.first { it.value == NutrientId.VITAMIN_A_RAE }.key)
     }
 }

@@ -1,0 +1,3 @@
+Add meals from JSON
+
+Paste a meal as JSON into the Day screen's food box and it's saved with exactly those numbers, then you pick how many servings you ate. It's handy for meal prep planned in an AI chat: in Library → Meals, tap "Copy JSON prompt" and paste it into the chat once, and the chat will write meals in the right shape. Calories, protein, carbs and fat are required. Fiber, sugars, fats, amino acids, and vitamins and minerals like sodium, iron and B12 are optional and show up in the day's detailed nutrition. Paste a changed meal under the same name to replace the saved one; days you already logged keep their numbers.

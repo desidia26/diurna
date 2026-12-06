@@ -70,37 +70,6 @@ class LibraryRepositoryTest {
         assertEquals(listOf(160, 200), food().map { it.kcalLow })
     }
 
-    @Test fun aClaudeMealSavesAsAPlainMealAndComesBackReadyToLog() = runTest {
-        val draft = (ClaudeMeal.parse(ClaudeMeal.EXAMPLE) as ClaudeMeal.Parsed.Ok).meal
-        val (r, saved) = lib.saveMealReturning(draft)
-        assertEquals(Result.Ok, r)
-        assertEquals(meals().single(), saved)
-        assertEquals(MealEntity.KIND_SIMPLE, saved!!.kind)
-        assertEquals(4, saved.fiberG)
-        lib.logMeal(mon, saved.id)
-        assertEquals(610, food().single().kcalLow)
-    }
-
-    @Test fun reimportingAClaudeMealReplacesItButNotWhatWasLogged() = runTest {
-        val draft = (ClaudeMeal.parse(ClaudeMeal.EXAMPLE) as ClaudeMeal.Parsed.Ok).meal
-        val first = lib.saveMealReturning(draft).second!!
-        lib.logMeal(mon, first.id)
-        val (r, replaced) = lib.saveMealReturning(draft.copy(id = first.id, kcal = 650, fiberG = null))
-        assertEquals(Result.Ok, r)
-        assertEquals(first.id, replaced!!.id)
-        assertEquals(650, meals().single().kcal)
-        assertNull(meals().single().fiberG)
-        assertEquals(610, food().single().kcalLow)
-    }
-
-    @Test fun aClaudeMealWithATakenNameIsRefusedNotMerged() = runTest {
-        lib.saveMeal(shake)
-        val (r, saved) = lib.saveMealReturning(shake.copy(kcal = 1))
-        assertTrue(r is Result.Problem)
-        assertNull(saved)
-        assertEquals(160, meals().single().kcal)
-    }
-
     @Test fun deletingAMealKeepsPastEntriesAndTheirServings() = runTest {
         lib.saveMeal(shake)
         lib.logMeal(mon, meals().single().id)

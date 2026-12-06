@@ -72,7 +72,7 @@ class FoodLinkTest {
         ).forEach { assertEquals(Route.Plain(it), FoodLink.route(it)) }
     }
 
-    @Test fun aPastedClaudeMealRoutesToMealImportEvenWithALinkInIt() {
+    @Test fun aPastedMealJsonRoutesToMealImportEvenWithALinkInIt() {
         val json = """{"diurna_meal": 1, "name": "Bowl", "note": "from https://example.com/bowl-recipe"}"""
         assertEquals(Route.Meal(json), FoodLink.route(json))
         val reply = "Here you go:\n```json\n$json\n```"

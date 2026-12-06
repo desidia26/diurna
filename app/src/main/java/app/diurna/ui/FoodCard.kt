@@ -91,7 +91,7 @@ fun FoodCard(s: DayUi, vm: DayViewModel) {
     val attacher = rememberPhotoAttacher(vm) { new -> photos = (photos + new).distinct().take(5) }
     // A recipe link goes to recipe import, never to the AI as if the link were food.
     var link by remember { mutableStateOf<FoodLink.Route.Link?>(null) }
-    // A meal pasted from a Claude chat is saved as sent, never estimated.
+    // A meal pasted as JSON is saved as sent, never estimated.
     var pastedMeal by remember { mutableStateOf<FoodLink.Route.Meal?>(null) }
     fun log() {
         if (text.isBlank()) return // the text is the entry; a photo only adds to it
@@ -234,9 +234,9 @@ fun FoodCard(s: DayUi, vm: DayViewModel) {
         )
     }
     pastedMeal?.let { p ->
-        ClaudeMealFlow(
+        MealJsonFlow(
             p, detailed, meals,
-            save = vm::saveClaudeMeal,
+            save = vm::saveMealJson,
             onDismiss = { pastedMeal = null },
             onSaved = { meal -> pastedMeal = null; text = ""; servingsOf = meal },
         )
