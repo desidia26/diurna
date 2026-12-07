@@ -335,6 +335,8 @@ class DayViewModel(private val c: AppContainer) : ScreenViewModel(c.actions), Ph
         c.library.scan(code, upcE)
     }
     suspend fun saveMeal(meal: MealEntity) = c.library.saveMeal(meal)
+    /** A meal pasted as JSON: saved as sent, returned so the servings step can log it. */
+    suspend fun saveMealJson(meal: MealEntity, micros: app.diurna.domain.MicronutrientProfile) = c.library.saveMealJson(meal, micros)
     /**
      * Meal from photo: the ingredients confirmed from one photo become one entry on this day, and
      * with [saveToLibrary] a Library recipe too. Debug log: counts and the outcome only.

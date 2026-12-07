@@ -702,7 +702,7 @@ data class NutrientValueEntity(
     val amount: Double,
     /** Canonical unit wire: "mg" or "ug". */
     val unit: String,
-    /** fdc | off | manual */
+    /** fdc | off | manual | json */
     val source: String,
     /** When this row is an aggregate: how many children contributed. Leaf rows leave null. */
     val contributing: Int? = null,

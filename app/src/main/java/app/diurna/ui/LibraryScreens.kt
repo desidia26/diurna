@@ -1,5 +1,9 @@
 package app.diurna.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import app.diurna.data.MealJson
 import androidx.compose.foundation.clickable
 import app.diurna.R
 import androidx.compose.ui.res.painterResource
@@ -163,7 +167,8 @@ fun MealsPage(vm: LibraryViewModel, onBack: () -> Unit) {
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Wraps: four buttons don't fit one row on a phone, and a squeezed one went invisible.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { editing = MealEntity(name = "", kcal = 0, proteinG = 0, carbsG = 0, fatG = 0, kind = MealEntity.KIND_SIMPLE) }) {
                     Text("Add meal")
                 }
@@ -179,6 +184,22 @@ fun MealsPage(vm: LibraryViewModel, onBack: () -> Unit) {
                         nutritionSource = MealEntity.SOURCE_ESTIMATE,
                     )
                 }) { Text("Add restaurant") }
+            }
+        }
+        item {
+            val context = LocalContext.current
+            var copied by remember { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Hint(
+                    "Paste a meal as JSON into the Day screen's food box to save it with exactly those numbers. " +
+                        "Planning meals in an AI chat? Copy this prompt into the chat once so it writes that JSON.",
+                )
+                TextButton(onClick = {
+                    copied = runCatching {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Diurna meal JSON prompt", MealJson.PROMPT))
+                    }.isSuccess
+                }) { Text(if (copied) "Prompt copied" else "Copy JSON prompt") }
             }
         }
         if (meals.isEmpty()) item { Hint("Nothing here yet. Add a meal, recipe, or restaurant dish, or save one from a Day food entry.") }

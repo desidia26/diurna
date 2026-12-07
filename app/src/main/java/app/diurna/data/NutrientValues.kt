@@ -16,6 +16,8 @@ object NutrientSource {
     const val FDC = "fdc"
     const val OFF = "off"
     const val MANUAL = "manual"
+    /** Pasted meal JSON ([MealJson]): meal rows are per serving, unlike OFF's per-basis rows. */
+    const val JSON = "json"
 }
 
 object NutrientValues {
